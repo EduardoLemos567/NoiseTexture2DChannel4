@@ -1,0 +1,67 @@
+[gd_scene format=3 uid="uid://bxmj84y2rnmul"]
+
+[sub_resource type="GDScript" id="GDScript_ufe2x"]
+script/source = "extends Control
+
+@export var tex : NoiseTexture2DChannel4
+
+# Called when the node enters the scene tree for the first time.
+func _ready() -> void:
+	
+	pass # Replace with function body.
+
+
+# Called every frame. 'delta' is the elapsed time since the previous frame.
+func _process(delta: float) -> void:
+	pass
+"
+
+[sub_resource type="Gradient" id="Gradient_dbmio"]
+offsets = PackedFloat32Array(0, 0.47906977, 0.82790697)
+colors = PackedColorArray(1, 0, 0, 1, 0, 1, 0.3359759, 1, 1, 0.7099005, 0, 1)
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_88our"]
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_qw4xh"]
+seed = 7
+
+[sub_resource type="NoiseTexture2DChannel4" id="NoiseTexture2DChannel4_mjj71"]
+width = 2048
+height = 2048
+generate_mipmaps = false
+noises = Array[Noise]([SubResource("FastNoiseLite_88our"), SubResource("FastNoiseLite_qw4xh")])
+color_ramp = SubResource("Gradient_dbmio")
+seamless = true
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_qtu10"]
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_t3251"]
+width = 2048
+height = 2048
+generate_mipmaps = false
+noise = SubResource("FastNoiseLite_qtu10")
+seamless = true
+in_3d_space = true
+
+[node name="Control" type="Control" unique_id=1563212127]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = SubResource("GDScript_ufe2x")
+
+[node name="TextureRect" type="TextureRect" parent="." unique_id=708902664]
+layout_mode = 0
+offset_right = 1024.0
+offset_bottom = 1024.0
+texture = SubResource("NoiseTexture2DChannel4_mjj71")
+
+[node name="TextureRect2" type="TextureRect" parent="." unique_id=1369275456]
+layout_mode = 0
+offset_left = 4518.0
+offset_top = 25.0
+offset_right = 5542.0
+offset_bottom = 1049.0
+texture = SubResource("NoiseTexture2D_t3251")
