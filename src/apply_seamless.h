@@ -8,11 +8,12 @@
 #include "godot_cpp/classes/image.hpp"
 #include "godot_cpp/classes/ref.hpp"
 #include "godot_cpp/templates/vector.hpp"
+#include "noise_per_channel.h"
 
 namespace ApplySeamless {
 
-godot::Vector<godot::Ref<godot::Image>> run(const godot::Vector<godot::Ref<godot::Image>> &p_src, int p_width, int p_height, int p_depth, real_t p_blend_skirt);
+godot::Vector<godot::PackedByteArray> run_single(const godot::Ref<NoisePerChannel> &p_noise, const godot::Vector<godot::PackedByteArray> &p_src, int p_width, int p_height, int p_depth);
 
-}
+} //namespace ApplySeamless
 
 #endif //GODOT_CPP_TEMPLATE_APPLY_SEAMLESS_H

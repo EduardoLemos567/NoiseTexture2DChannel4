@@ -6,6 +6,7 @@
 #define GODOT_CPP_TEMPLATE_NOISE_TEXTURE_2D_CHANNEL_4_H
 
 #include "godot_cpp/classes/texture2d.hpp"
+#include "noise_per_channel.h"
 #include <godot_cpp/classes/gradient.hpp>
 #include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/noise.hpp>
@@ -21,13 +22,6 @@ class NoiseTexture2DChannel4 : public godot::Texture2D {
 	GDCLASS(NoiseTexture2DChannel4, godot::Texture2D)
 
 public:
-	enum Channel {
-		CHANNEL_RED = 0,
-		CHANNEL_GREEN = 1,
-		CHANNEL_BLUE = 2,
-		CHANNEL_ALPHA = 3,
-	};
-
 	static constexpr int32_t MIN_CHANNELS = 1;
 	static constexpr int32_t MAX_CHANNELS = 4;
 
@@ -43,17 +37,13 @@ private:
 	uint32_t m_flags = 0;
 
 	godot::Size2i m_size = godot::Size2i(512, 512);
-	bool m_invert = false;
 	bool m_in_3d_space = false;
 	bool m_generate_mipmaps = true;
-	bool m_seamless = false;
-	real_t m_seamless_blend_skirt = 0.1;
 	bool m_as_normal_map = false;
 	float m_bump_strength = 8.0;
-	bool m_normalize = true;
 
 	godot::Ref<godot::Gradient> m_color_ramp;
-	godot::TypedArray<godot::Noise> m_noises;
+	godot::TypedArray<NoisePerChannel> m_noises;
 
 	void _thread_done(const godot::Ref<godot::Image> &p_image);
 
@@ -61,7 +51,7 @@ private:
 
 	void _queue_update();
 
-	godot::Ref<godot::Image> _generate_texture(const godot::TypedArray<godot::Noise> &local_noises) const;
+	godot::Ref<godot::Image> _generate_texture(const godot::TypedArray<NoisePerChannel> &local_noises) const;
 
 	void _update_texture();
 
@@ -77,15 +67,8 @@ protected:
 public:
 	static godot::Image::Format expected_format(int p_size);
 
-	static godot::Vector<godot::Ref<godot::Image>> custom_get_seamless_image(const godot::TypedArray<godot::Noise> &p_noises, int p_width,
-			int p_height, int p_depth, bool p_invert,
-			bool p_in_3d_space,
-			real_t p_seamless_blend_skirt,
-			bool p_normalize);
-
-	static godot::Vector<godot::Ref<godot::Image>> custom_get_image(const godot::TypedArray<godot::Noise> &p_noises, int p_width,
-			int p_height, int p_depth, bool p_invert, bool p_in_3d_space,
-			bool p_normalize);
+	static godot::Vector<godot::Ref<godot::Image>> custom_get_image(const godot::TypedArray<NoisePerChannel> &p_noises,
+			int p_width, int p_height, int p_depth, bool p_in_3d_space);
 
 	godot::Image::Format _get_format() const;
 
@@ -109,15 +92,15 @@ public:
 
 	void _draw_rect_region(const godot::RID &p_to_canvas_item, const godot::Rect2 &p_rect, const godot::Rect2 &p_src_rect, const godot::Color &p_modulate, bool p_transpose, bool p_clip_uv) const override;
 
-	void set_noise_at(const godot::Ref<godot::Noise> &p_noise, int p_channel);
+	void set_noise_at(const godot::Ref<NoisePerChannel> &p_noise, int p_channel);
 
-	void add_noise(const godot::Ref<godot::Noise> &p_noise);
+	void add_noise(const godot::Ref<NoisePerChannel> &p_noise);
 
-	godot::Ref<godot::Noise> get_noise_at(int p_channel) const;
+	godot::Ref<NoisePerChannel> get_noise_at(int p_channel) const;
 
-	void set_noises(const godot::TypedArray<godot::Noise> &p_noises);
+	void set_noises(const godot::TypedArray<NoisePerChannel> &p_noises);
 
-	godot::TypedArray<godot::Noise> get_noises() const;
+	godot::TypedArray<NoisePerChannel> get_noises() const;
 
 	void set_width(int p_width);
 
@@ -127,10 +110,6 @@ public:
 
 	int get_height() const;
 
-	void set_invert(bool p_invert);
-
-	bool get_invert() const;
-
 	void set_in_3d_space(bool p_enable);
 
 	bool is_in_3d_space() const;
@@ -139,14 +118,6 @@ public:
 
 	bool is_generating_mipmaps() const;
 
-	void set_seamless(bool p_seamless);
-
-	bool get_seamless() const;
-
-	void set_seamless_blend_skirt(real_t p_blend_skirt);
-
-	real_t get_seamless_blend_skirt() const;
-
 	void set_as_normal_map(bool p_as_normal_map);
 
 	bool is_normal_map() const;
@@ -154,10 +125,6 @@ public:
 	void set_bump_strength(float p_bump_strength);
 
 	float get_bump_strength() const;
-
-	void set_normalize(bool p_normalize);
-
-	bool is_normalized() const;
 
 	void set_color_ramp(const godot::Ref<godot::Gradient> &p_gradient);
 

@@ -11,6 +11,7 @@ using namespace godot;
 
 void initialize_noise_texture_2d_channel_4_module(const ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		GDREGISTER_CLASS(NoisePerChannel);
 		GDREGISTER_CLASS(NoiseTexture2DChannel4);
 	}
 }

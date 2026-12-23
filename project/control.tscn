@@ -20,18 +20,11 @@ func _process(delta: float) -> void:
 offsets = PackedFloat32Array(0, 0.47906977, 0.82790697)
 colors = PackedColorArray(1, 0, 0, 1, 0, 1, 0.3359759, 1, 1, 0.7099005, 0, 1)
 
-[sub_resource type="FastNoiseLite" id="FastNoiseLite_88our"]
-
-[sub_resource type="FastNoiseLite" id="FastNoiseLite_qw4xh"]
-seed = 7
-
 [sub_resource type="NoiseTexture2DChannel4" id="NoiseTexture2DChannel4_mjj71"]
 width = 2048
 height = 2048
 generate_mipmaps = false
-noises = Array[Noise]([SubResource("FastNoiseLite_88our"), SubResource("FastNoiseLite_qw4xh")])
 color_ramp = SubResource("Gradient_dbmio")
-seamless = true
 
 [sub_resource type="FastNoiseLite" id="FastNoiseLite_qtu10"]
 

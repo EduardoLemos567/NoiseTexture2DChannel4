@@ -1,7 +1,7 @@
 #include "noise_texture_2d_channel_4.h"
 
 #include "apply_seamless.h"
-#include "build_image.h"
+#include "build_image_data.h"
 #include "godot_cpp/classes/engine.hpp"
 #include "godot_cpp/classes/rendering_server.hpp"
 
@@ -36,18 +36,14 @@ void NoiseTexture2DChannel4::_queue_update() {
 	callable_mp(this, &NoiseTexture2DChannel4::_update_texture).call_deferred();
 }
 
-Ref<Image> NoiseTexture2DChannel4::_generate_texture(const TypedArray<Noise> &local_noises) const {
+Ref<Image> NoiseTexture2DChannel4::_generate_texture(const TypedArray<NoisePerChannel> &local_noises) const {
 	Ref<Image> image;
 	Vector<Ref<Image>> images;
 
 	if (local_noises.is_empty() || (local_noises.size() > MAX_CHANNELS || local_noises.size() < MIN_CHANNELS))
 		goto BUILD_INVALID_IMAGE;
 
-	if (m_seamless)
-		images = custom_get_seamless_image(local_noises, m_size.x, m_size.y, 1, m_invert, m_in_3d_space,
-				m_seamless_blend_skirt, m_normalize);
-	else
-		images = custom_get_image(local_noises, m_size.x, m_size.y, 1, m_invert, m_in_3d_space, m_normalize);
+	images = custom_get_image(local_noises, m_size.x, m_size.y, 1, m_in_3d_space);
 
 	if (images.is_empty())
 		goto BUILD_INVALID_IMAGE;
@@ -173,16 +169,6 @@ void NoiseTexture2DChannel4::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_color_ramp"),
 			&NoiseTexture2DChannel4::get_color_ramp);
 
-	ClassDB::bind_method(D_METHOD("set_seamless", "seamless"),
-			&NoiseTexture2DChannel4::set_seamless);
-	ClassDB::bind_method(D_METHOD("get_seamless"),
-			&NoiseTexture2DChannel4::get_seamless);
-
-	ClassDB::bind_method(D_METHOD("set_invert", "invert"),
-			&NoiseTexture2DChannel4::set_invert);
-	ClassDB::bind_method(D_METHOD("get_invert"),
-			&NoiseTexture2DChannel4::get_invert);
-
 	ClassDB::bind_method(D_METHOD("set_in_3d_space", "enable"),
 			&NoiseTexture2DChannel4::set_in_3d_space);
 	ClassDB::bind_method(D_METHOD("is_in_3d_space"),
@@ -192,17 +178,6 @@ void NoiseTexture2DChannel4::_bind_methods() {
 			&NoiseTexture2DChannel4::set_as_normal_map);
 	ClassDB::bind_method(D_METHOD("is_normal_map"),
 			&NoiseTexture2DChannel4::is_normal_map);
-
-	ClassDB::bind_method(D_METHOD("set_normalize", "normalize"),
-			&NoiseTexture2DChannel4::set_normalize);
-	ClassDB::bind_method(D_METHOD("is_normalized"),
-			&NoiseTexture2DChannel4::is_normalized);
-
-	ClassDB::bind_method(
-			D_METHOD("set_seamless_blend_skirt", "seamless_blend_skirt"),
-			&NoiseTexture2DChannel4::set_seamless_blend_skirt);
-	ClassDB::bind_method(D_METHOD("get_seamless_blend_skirt"),
-			&NoiseTexture2DChannel4::get_seamless_blend_skirt);
 
 	ClassDB::bind_method(D_METHOD("set_bump_strength", "bump_strength"),
 			&NoiseTexture2DChannel4::set_bump_strength);
@@ -218,25 +193,16 @@ void NoiseTexture2DChannel4::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "generate_mipmaps"),
 			"set_generate_mipmaps", "is_generating_mipmaps");
 	ADD_PROPERTY(
-			PropertyInfo(Variant::ARRAY, "noises", PROPERTY_HINT_ARRAY_TYPE, "Noise"),
+			PropertyInfo(Variant::ARRAY, "noises", PROPERTY_HINT_ARRAY_TYPE, "NoisePerChannel"),
 			"set_noises", "get_noises");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "color_ramp",
 						 PROPERTY_HINT_RESOURCE_TYPE,
 						 Gradient::get_class_static()),
 			"set_color_ramp", "get_color_ramp");
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "seamless"), "set_seamless",
-			"get_seamless");
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "invert"), "set_invert",
-			"get_invert");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "in_3d_space"), "set_in_3d_space",
 			"is_in_3d_space");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "as_normal_map"),
 			"set_as_normal_map", "is_normal_map");
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "normalize"), "set_normalize",
-			"is_normalized");
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "seamless_blend_skirt",
-						 PROPERTY_HINT_RANGE, "0,1,0.001"),
-			"set_seamless_blend_skirt", "get_seamless_blend_skirt");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "bump_strength",
 						 PROPERTY_HINT_RANGE, "0,32,0.1,or_greater"),
 			"set_bump_strength", "get_bump_strength");
@@ -248,9 +214,6 @@ void NoiseTexture2DChannel4::_validate_property(
 		return;
 
 	if (p_property.name == StringName("bump_strength") && !m_as_normal_map)
-		p_property.usage = PROPERTY_USAGE_NO_EDITOR;
-	else if (p_property.name == StringName("seamless_blend_skirt") &&
-			!m_seamless)
 		p_property.usage = PROPERTY_USAGE_NO_EDITOR;
 	else if (p_property.name == StringName("color_ramp") && (m_noises.size() > 1 || m_as_normal_map))
 		p_property.usage = PROPERTY_USAGE_NO_EDITOR;
@@ -274,34 +237,44 @@ Image::Format NoiseTexture2DChannel4::expected_format(const int p_size) {
 	}
 }
 
-Vector<Ref<Image>> NoiseTexture2DChannel4::custom_get_seamless_image(const TypedArray<Noise> &p_noises, const int p_width, const int p_height, const int p_depth, const bool p_invert, const bool p_in_3d_space, const real_t p_seamless_blend_skirt, const bool p_normalize) {
+Vector<Ref<Image>> NoiseTexture2DChannel4::custom_get_image(const TypedArray<NoisePerChannel> &p_noises, const int p_width, const int p_height, const int p_depth, const bool p_in_3d_space) {
 	VALIDATE_NOISES_SIZE(p_noises, Vector<Ref<Image>>());
 	ERR_FAIL_COND_V(p_width <= 0 || p_height <= 0 || p_depth <= 0, Vector<Ref<Image>>());
 
-	const int skirt_width = MAX(1, p_width * p_seamless_blend_skirt);
-	const int skirt_height = MAX(1, p_height * p_seamless_blend_skirt);
-	const int skirt_depth = MAX(1, p_depth * p_seamless_blend_skirt);
+	Vector<Vector<PackedByteArray>> noise_data;
+	noise_data.resize(p_noises.size());
 
-	const int src_width = p_width + skirt_width;
-	const int src_height = p_height + skirt_height;
-	const int src_depth = p_depth + skirt_depth;
+	for (int i = 0; i < p_noises.size(); ++i) {
+		const Ref<NoisePerChannel> per_channel = p_noises[i];
+		if (per_channel.is_null() || per_channel->get_noise().is_null())
+			continue;
 
-	Vector<Ref<Image>> images = BuildImage::run(p_noises, src_width, src_height, src_depth, p_invert, p_in_3d_space, p_normalize);
+		if (per_channel->is_seamless()) {
+			const real_t seamless_blend_skirt = per_channel->get_seamless_blend_skirt();
+			const int skirt_width = MAX(1, p_width * seamless_blend_skirt);
+			const int skirt_height = MAX(1, p_height * seamless_blend_skirt);
+			const int skirt_depth = MAX(1, p_depth * seamless_blend_skirt);
 
-	if (images.is_empty())
-		return images;
+			const int src_width = p_width + skirt_width;
+			const int src_height = p_height + skirt_height;
+			const int src_depth = p_depth + skirt_depth;
 
-	Vector<Ref<Image>> seamless_images = ApplySeamless::run(images, p_width, p_height, p_depth, p_seamless_blend_skirt);
+			noise_data.write[i] = BuildImageData::run_single(per_channel, src_width, src_height, src_depth, p_in_3d_space);
+		} else
+			noise_data.write[i] = BuildImageData::run_single(per_channel, p_width, p_height, p_depth, p_in_3d_space);
+	}
 
-	return seamless_images;
-}
+	for (int i = 0; i < p_noises.size(); ++i) {
+		const Ref<NoisePerChannel> per_channel = p_noises[i];
 
-Vector<Ref<Image>> NoiseTexture2DChannel4::custom_get_image(const TypedArray<Noise> &p_noises, const int p_width, const int p_height, const int p_depth, const bool p_invert, const bool p_in_3d_space, const bool p_normalize) {
-	VALIDATE_NOISES_SIZE(p_noises, Vector<Ref<Image>>());
+		if (per_channel.is_null() || per_channel->get_noise().is_null())
+			continue;
 
-	Vector<Ref<Image>> images = BuildImage::run(p_noises, p_width, p_height, p_depth, p_invert, p_in_3d_space, p_normalize);
+		if (per_channel->is_seamless())
+			noise_data.write[i] = ApplySeamless::run_single(per_channel, noise_data[i], p_width, p_height, p_depth);
+	}
 
-	return images;
+	return BuildImageData::combine_channels(noise_data, p_width, p_height, p_depth);
 }
 
 Image::Format NoiseTexture2DChannel4::_get_format() const {
@@ -354,7 +327,7 @@ void NoiseTexture2DChannel4::_draw_rect_region(const RID &p_to_canvas_item, cons
 	RenderingServer::get_singleton()->canvas_item_add_texture_rect_region(p_to_canvas_item, p_rect, m_texture, p_src_rect, p_modulate, p_transpose, p_clip_uv);
 }
 
-void NoiseTexture2DChannel4::set_noise_at(const Ref<Noise> &p_noise,
+void NoiseTexture2DChannel4::set_noise_at(const Ref<NoisePerChannel> &p_noise,
 		const int p_channel) {
 	const Ref<Noise> pre_existing = m_noises[p_channel];
 
@@ -374,7 +347,7 @@ void NoiseTexture2DChannel4::set_noise_at(const Ref<Noise> &p_noise,
 	_queue_update();
 }
 
-void NoiseTexture2DChannel4::add_noise(const Ref<Noise> &p_noise) {
+void NoiseTexture2DChannel4::add_noise(const Ref<NoisePerChannel> &p_noise) {
 	ERR_FAIL_COND(m_noises.size() >= MAX_CHANNELS);
 	ERR_FAIL_COND(p_noise.is_null());
 
@@ -384,27 +357,27 @@ void NoiseTexture2DChannel4::add_noise(const Ref<Noise> &p_noise) {
 	notify_property_list_changed();
 }
 
-Ref<Noise> NoiseTexture2DChannel4::get_noise_at(const int p_channel) const {
-	ERR_FAIL_INDEX_V(p_channel, m_noises.size(), Ref<Noise>());
+Ref<NoisePerChannel> NoiseTexture2DChannel4::get_noise_at(const int p_channel) const {
+	ERR_FAIL_INDEX_V(p_channel, m_noises.size(), Ref<NoisePerChannel>());
 	return m_noises[p_channel];
 }
 
-void NoiseTexture2DChannel4::set_noises(const TypedArray<Noise> &p_noises) {
+void NoiseTexture2DChannel4::set_noises(const TypedArray<NoisePerChannel> &p_noises) {
 	ERR_FAIL_COND(p_noises.size() > MAX_CHANNELS);
 
-	TypedArray<Noise> new_noises = p_noises.duplicate();
+	TypedArray<NoisePerChannel> new_noises = p_noises.duplicate();
 
 	const Callable cb = callable_mp(this, &NoiseTexture2DChannel4::_queue_update);
 
 	for (int i = 0; i < m_noises.size(); ++i) {
-		if (Ref<Noise> old_noise = m_noises[i]; old_noise.is_valid())
+		if (Ref<NoisePerChannel> old_noise = m_noises[i]; old_noise.is_valid())
 			old_noise->disconnect("changed", cb);
 	}
 
 	m_noises = p_noises;
 
 	for (int i = 0; i < m_noises.size(); ++i) {
-		if (Ref<Noise> new_noise = m_noises[i]; new_noise.is_valid())
+		if (Ref<NoisePerChannel> new_noise = m_noises[i]; new_noise.is_valid())
 			new_noise->connect("changed", cb);
 	}
 
@@ -412,7 +385,7 @@ void NoiseTexture2DChannel4::set_noises(const TypedArray<Noise> &p_noises) {
 	notify_property_list_changed();
 }
 
-TypedArray<Noise> NoiseTexture2DChannel4::get_noises() const {
+TypedArray<NoisePerChannel> NoiseTexture2DChannel4::get_noises() const {
 	return m_noises.duplicate();
 }
 
@@ -441,17 +414,6 @@ int NoiseTexture2DChannel4::get_width() const { return m_size.x; }
 
 int NoiseTexture2DChannel4::get_height() const { return m_size.y; }
 
-void NoiseTexture2DChannel4::set_invert(const bool p_invert) {
-	if (p_invert == m_invert)
-		return;
-
-	m_invert = p_invert;
-
-	_queue_update();
-}
-
-bool NoiseTexture2DChannel4::get_invert() const { return m_invert; }
-
 void NoiseTexture2DChannel4::set_in_3d_space(const bool p_enable) {
 	if (p_enable == m_in_3d_space)
 		return;
@@ -474,33 +436,6 @@ void NoiseTexture2DChannel4::set_generate_mipmaps(const bool p_enable) {
 
 bool NoiseTexture2DChannel4::is_generating_mipmaps() const {
 	return m_generate_mipmaps;
-}
-
-void NoiseTexture2DChannel4::set_seamless(const bool p_seamless) {
-	if (p_seamless == m_seamless)
-		return;
-
-	m_seamless = p_seamless;
-
-	_queue_update();
-	notify_property_list_changed();
-}
-
-bool NoiseTexture2DChannel4::get_seamless() const { return m_seamless; }
-
-void NoiseTexture2DChannel4::set_seamless_blend_skirt(const real_t p_blend_skirt) {
-	ERR_FAIL_COND(p_blend_skirt < 0 || p_blend_skirt > 1);
-
-	if (p_blend_skirt == m_seamless_blend_skirt)
-		return;
-
-	m_seamless_blend_skirt = p_blend_skirt;
-
-	_queue_update();
-}
-
-real_t NoiseTexture2DChannel4::get_seamless_blend_skirt() const {
-	return m_seamless_blend_skirt;
 }
 
 void NoiseTexture2DChannel4::set_as_normal_map(const bool p_as_normal_map) {
@@ -528,17 +463,6 @@ void NoiseTexture2DChannel4::set_bump_strength(const float p_bump_strength) {
 float NoiseTexture2DChannel4::get_bump_strength() const {
 	return m_bump_strength;
 }
-
-void NoiseTexture2DChannel4::set_normalize(const bool p_normalize) {
-	if (m_normalize == p_normalize)
-		return;
-
-	m_normalize = p_normalize;
-
-	_queue_update();
-}
-
-bool NoiseTexture2DChannel4::is_normalized() const { return m_normalize; }
 
 void NoiseTexture2DChannel4::set_color_ramp(const Ref<Gradient> &p_gradient) {
 	if (p_gradient == m_color_ramp)

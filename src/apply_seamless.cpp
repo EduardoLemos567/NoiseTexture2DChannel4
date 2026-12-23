@@ -10,28 +10,11 @@ namespace ApplySeamless {
 using namespace godot;
 
 namespace {
-#ifdef __clang__
-using Pixel = uint8_t __attribute__((ext_vector_type(4)));
-using Pixel16s = int16_t __attribute__((ext_vector_type(4))); // Note: element count (4), not byte size (8)
-#else
-using Pixel = uint8_t __attribute__((vector_size(4)));
-using Pixel16s = int16_t __attribute__((vector_size(8)));
-#endif
-
-template <typename DestVec, typename SrcVec>
-DestVec simd_convert(SrcVec src) {
-#ifdef __CLION_IDE__
-	return DestVec{};
-#else
-	return __builtin_convertvector(src, DestVec);
-#endif
-}
 
 class ImageBuffer {
 	uint8_t *img;
 	int width;
 	int height;
-	int pixel_size;
 	int offset_x;
 	int offset_y;
 	int alt_width;
@@ -47,11 +30,10 @@ public:
 
 	ImageBuffer(
 			uint8_t *const img, const int width, const int height,
-			const int pixel_size, const int offset_x = 0, const int offset_y = 0,
+			const int offset_x = 0, const int offset_y = 0,
 			const int alt_width = 0, const int alt_height = 0) : img(img),
 																 width(width),
 																 height(height),
-																 pixel_size(pixel_size),
 																 offset_x(offset_x),
 																 offset_y(offset_y),
 																 alt_width(alt_width),
@@ -72,50 +54,17 @@ private:
 	}
 
 public:
-	_ALWAYS_INLINE_ Pixel get_pixel(const int x, const int y, const ALT_MODULO mode = DEFAULT) const {
-		Pixel r;
-
-		const int offset = calc_offset(x, y, mode);
-		if (pixel_size == 1)
-			r = img[offset];
-		else
-			memcpy(&r, img + offset * pixel_size, pixel_size);
-
-		return r;
-	}
-	_ALWAYS_INLINE_ void set_pixel(const int x, const int y, const Pixel &p_val, const ALT_MODULO mode = DEFAULT) const {
-		const int offset = calc_offset(x, y, mode);
-		if (pixel_size == 1)
-			img[offset] = p_val[0];
-		else
-			memcpy(img + offset * pixel_size, &p_val, pixel_size);
+	_ALWAYS_INLINE_ uint8_t &operator()(const int x, const int y, const ALT_MODULO mode = DEFAULT) const {
+		return img[calc_offset(x, y, mode)];
 	}
 };
 
-_ALWAYS_INLINE_ Pixel alpha_blend(const Pixel p_bg, const Pixel p_fg, const uint8_t p_alpha) {
+_ALWAYS_INLINE_ uint8_t alpha_blend(const uint8_t p_bg, const uint8_t p_fg, const uint8_t p_alpha) {
 	const int16_t alpha = static_cast<int16_t>(p_alpha) + (p_alpha >> 7);
+	const int16_t fg16 = p_fg;
+	const int16_t bg16 = p_bg;
 
-	const Pixel16s fg16 = simd_convert<Pixel16s>(p_fg);
-	const Pixel16s bg16 = simd_convert<Pixel16s>(p_bg);
-
-	const Pixel16s blended = bg16 + ((alpha * (fg16 - bg16)) >> 8);
-
-	return simd_convert<Pixel>(blended);
-}
-int get_format_pixel_size(const Image::Format format) {
-	switch (format) {
-		case Image::FORMAT_L8:
-			return 1;
-		case Image::FORMAT_RG8:
-			return 2;
-		case Image::FORMAT_RGB8:
-			return 3;
-		case Image::FORMAT_RGBA8:
-			return 4;
-		default:
-			ERR_FAIL_V_EDMSG(-1,
-					"Format not supported for noise texture.");
-	}
+	return static_cast<uint8_t>(bg16 + ((alpha * (fg16 - bg16)) >> 8));
 }
 
 _ALWAYS_INLINE_ int calculate_alpha(const int a, const int half, const int skirt) {
@@ -134,8 +83,7 @@ struct SwizzleQ14Task {
 			// src_reader has a half offset and the shorter modulo ignores the skirt.
 			// It reads and writes in Q1-4 order (see map above), skipping the
 			// skirt.
-			const Pixel pixel = data->src_reader.get_pixel(x, p_y, ImageBuffer::ALT_XY);
-			data->dest_writer.set_pixel(x, p_y, pixel);
+			data->dest_writer(x, p_y) = data->src_reader(x, p_y, ImageBuffer::ALT_XY);
 		}
 	}
 };
@@ -164,10 +112,9 @@ struct BlendVerticalTask {
 				y = data->skirt_edge_y - 1;
 			} else {
 				// Starts reading at s2, ALT_Y skips s3, and continues with s1.
-				const Pixel bg = data->dest_reader.get_pixel(x, y);
-				const Pixel fg = data->src_reader.get_pixel(x, y, ImageBuffer::ALT_Y);
-				const Pixel bl = alpha_blend(bg, fg, alpha);
-				data->dest_writer.set_pixel(x, y, bl);
+				const uint8_t bg = data->dest_reader(x, y);
+				const uint8_t fg = data->src_reader(x, y, ImageBuffer::ALT_Y);
+				data->dest_writer(x, y) = alpha_blend(bg, fg, alpha);
 			}
 		}
 	}
@@ -197,10 +144,9 @@ struct BlendHorizontalTask {
 				x = data->skirt_edge_x - 1;
 			} else {
 				// Starts reading at s4, skips s3, continues with s5.
-				const Pixel bg = data->dest_reader.get_pixel(x, y);
-				const Pixel fg = data->src_reader.get_pixel(x, y, ImageBuffer::ALT_X);
-				const Pixel bl = alpha_blend(bg, fg, alpha);
-				data->dest_writer.set_pixel(x, y, bl);
+				const uint8_t bg = data->dest_reader(x, y);
+				const uint8_t fg = data->src_reader(x, y, ImageBuffer::ALT_X);
+				data->dest_writer(x, y) = alpha_blend(bg, fg, alpha);
 			}
 		}
 	}
@@ -227,21 +173,21 @@ struct BlendSquareTask {
 			const int ypos = calculate_alpha(y, data->half_height, data->skirt_height);
 
 			// Blend s3(Q1) onto s5(Q2) for the top half.
-			const Pixel tp_bg = data->src_reader.get_pixel(x, y, ImageBuffer::ALT_X);
-			const Pixel tp_fg = data->src_reader.get_pixel(x, y);
-			const Pixel tp_bl = alpha_blend(tp_bg, tp_fg, xpos);
+			const uint8_t tp_bg = data->src_reader(x, y, ImageBuffer::ALT_X);
+			const uint8_t tp_fg = data->src_reader(x, y);
+			const uint8_t tp_bl = alpha_blend(tp_bg, tp_fg, xpos);
 			// Blend s1(Q3) onto Q4 for the bottom half.
-			const Pixel bt_bg = data->src_reader.get_pixel(x, y, ImageBuffer::ALT_XY);
-			const Pixel bt_fg = data->src_reader.get_pixel(x, y, ImageBuffer::ALT_Y);
-			const Pixel bt_bl = alpha_blend(bt_bg, bt_fg, xpos);
+			const uint8_t bt_bg = data->src_reader(x, y, ImageBuffer::ALT_XY);
+			const uint8_t bt_fg = data->src_reader(x, y, ImageBuffer::ALT_Y);
+			const uint8_t bt_bl = alpha_blend(bt_bg, bt_fg, xpos);
 			// Blend the top half onto the bottom half.
-			const Pixel bl = alpha_blend(bt_bl, tp_bl, ypos);
-			data->dest_writer.set_pixel(x, y, bl);
+			data->dest_writer(x, y) = alpha_blend(bt_bl, tp_bl, ypos);
 		}
 	}
 };
 } //namespace
-Vector<Ref<Image>> run(const Vector<Ref<Image>> &p_src, const int p_width, const int p_height, const int p_depth, const real_t p_blend_skirt) {
+
+Vector<PackedByteArray> run_single(const Ref<NoisePerChannel> &p_noise, const Vector<PackedByteArray> &p_src, const int p_width, const int p_height, const int p_depth) {
 	/*
 	To make a seamless image, we swap the quadrants so the edges are perfect matches.
 	We initially get a 10% larger image so we have an overlap we can use to blend over the seams.
@@ -262,13 +208,16 @@ Vector<Ref<Image>> run(const Vector<Ref<Image>> &p_src, const int p_width, const
 	corner of Q1/s3 unless the ALT_XY modulo moves it to Q4
 	*/
 #if PROFILE_TIME
-	Helper::ScopedTimer timer{ "apply_seamless" };
+	Helper::ScopedTimer timer{ "apply_seamless_single" };
 #endif
-	ERR_FAIL_COND_V(p_blend_skirt < 0, Vector<Ref<Image>>());
-	ERR_FAIL_COND_V(p_src.is_empty() || !p_src[0].is_valid(), Vector<Ref<Image>>());
 
-	const int skirt_width = MAX(1, p_width * p_blend_skirt);
-	const int skirt_height = MAX(1, p_height * p_blend_skirt);
+	const real_t blend_skirt = p_noise->get_seamless_blend_skirt();
+
+	ERR_FAIL_COND_V(blend_skirt < 0, Vector<PackedByteArray>());
+	ERR_FAIL_COND_V(p_src.is_empty() || !p_src[0].is_empty(), Vector<PackedByteArray>());
+
+	const int skirt_width = MAX(1, p_width * blend_skirt);
+	const int skirt_height = MAX(1, p_height * blend_skirt);
 	const int src_width = p_width + skirt_width;
 	const int src_height = p_height + skirt_height;
 	const int src_depth = p_src.size();
@@ -277,30 +226,19 @@ Vector<Ref<Image>> run(const Vector<Ref<Image>> &p_src, const int p_width, const
 	const int skirt_edge_x = MIN(p_width, half_width + skirt_width);
 	const int skirt_edge_y = MIN(p_height, half_height + skirt_height);
 
-	const Image::Format src_format = p_src[0]->get_format();
-	const int noise_channels = get_format_pixel_size(src_format);
-
-	for (const Ref<Image> &image : p_src) {
-		ERR_FAIL_COND_V(
-				!image.is_valid() || image->get_width() != src_width || image->get_height() != src_height || image->get_format() != src_format,
-				Vector<Ref<Image>>());
-	}
-
-	Vector<Ref<Image>> result_images;
-	result_images.resize(src_depth);
+	Vector<PackedByteArray> result_arrays;
+	result_arrays.resize(src_depth);
 
 	//  First blend across x and y for all slices.
 	for (int z = 0; z < src_depth; z++) {
-		Ref<Image> src_image = p_src[z];
-		const PackedByteArray src_data = src_image->get_data();
+		const PackedByteArray src_data = p_src[z];
 		PackedByteArray dest_data;
-		dest_data.resize(p_width * p_height * noise_channels);
+		dest_data.resize(p_width * p_height);
 		{
 			const ImageBuffer src_reader = {
 				const_cast<uint8_t *>(src_data.ptr()),
 				src_width,
 				src_height,
-				noise_channels,
 				half_width,
 				half_height,
 				p_width,
@@ -312,7 +250,6 @@ Vector<Ref<Image>> run(const Vector<Ref<Image>> &p_src, const int p_width, const
 				dest_data.ptrw(),
 				p_width,
 				p_height,
-				noise_channels,
 			};
 			// `dest_reader` is a readable pointer to `dest_writer`, i.e. what has already been
 			// written to the output buffer.
@@ -320,7 +257,6 @@ Vector<Ref<Image>> run(const Vector<Ref<Image>> &p_src, const int p_width, const
 				const_cast<uint8_t *>(dest_data.ptr()),
 				p_width,
 				p_height,
-				noise_channels,
 			};
 
 			// Swap the quadrants to make edges seamless.
@@ -376,56 +312,44 @@ Vector<Ref<Image>> run(const Vector<Ref<Image>> &p_src, const int p_width, const
 			Helper::ParallelFor(blend_square_task.repeats(), &BlendSquareTask::process,
 					&blend_square_task);
 		}
-		const Ref<Image> result_image = Image::create_from_data(p_width, p_height, false, src_format, dest_data);
-		src_image.unref();
-		result_images.write[z] = result_image;
+
+		result_arrays.write[z] = dest_data;
 	}
 
 	// Now blend across z.
 	if (p_depth > 1) {
-		const int skirt_depth = MAX(1, p_depth * p_blend_skirt);
+		const int skirt_depth = MAX(1, p_depth * blend_skirt);
 		const int half_depth = p_depth * 0.5;
 		const int skirt_edge_z = half_depth + skirt_depth;
 
 		// Swap halves on depth.
 		for (int i = 0; i < half_depth; i++) {
-			const Ref<Image> img = result_images[i];
-			result_images.write[i] = result_images[i + half_depth];
-			result_images.write[i + half_depth] = img;
+			const PackedByteArray img = result_arrays[i];
+			result_arrays.write[i] = result_arrays[i + half_depth];
+			result_arrays.write[i + half_depth] = img;
 		}
 
-		Vector<Ref<Image>> result_images_with_depth = result_images;
-		result_images_with_depth.resize(p_depth);
+		Vector<PackedByteArray> data_arrays_with_depth = result_arrays;
+		data_arrays_with_depth.resize(p_depth);
 
 		// Scale seamless generation to third dimension.
 		for (int z = half_depth; z < skirt_edge_z; z++) {
 			const int alpha = calculate_alpha(z, half_depth, skirt_depth);
 
-			const PackedByteArray img = result_images[z % p_depth]->get_data();
-			const PackedByteArray skirt = result_images[z - half_depth + p_depth]->get_data();
+			const PackedByteArray img = result_arrays[z % p_depth];
+			const PackedByteArray skirt = result_arrays[z - half_depth + p_depth];
 
 			PackedByteArray dest_data;
-			dest_data.resize(result_images[0]->get_width() * result_images[0]->get_height() *
-					get_format_pixel_size(result_images[0]->get_format()));
+			dest_data.resize(result_arrays[0].size());
 
 			for (int i = 0; i < img.size(); i++) {
-				const uint8_t fg = skirt[i];
-				const uint8_t bg = img[i];
-
-				const uint16_t a = alpha + 1;
-				const uint16_t inv_a = 256 - alpha;
-
-				const uint8_t out = static_cast<uint8_t>((a * fg + inv_a * bg) >> 8);
-
-				dest_data.set(i, out);
+				dest_data[i] = alpha_blend(img[i], skirt[i], alpha);
 			}
 
-			Ref<Image> result_image = Image::create_from_data(p_width, p_height, false,
-					src_format, dest_data);
-			result_images_with_depth.write[z % p_depth] = result_image;
+			data_arrays_with_depth.write[z % p_depth] = dest_data;
 		}
-		return result_images_with_depth;
+		return data_arrays_with_depth;
 	}
-	return result_images;
+	return result_arrays;
 }
 } //namespace ApplySeamless
