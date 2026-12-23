@@ -138,7 +138,7 @@ Vector<PackedByteArray> run_single(const Ref<NoisePerChannel> &p_noise, const in
 
 	const int64_t image_byte_size = p_width * p_height;
 	const Noise *noise_ptr = p_noise->get_noise().ptr();
-	const bool is_empty_channel = noise_ptr;
+	const bool is_empty_channel = noise_ptr == nullptr;
 
 	const bool is_inverted = p_noise->is_inverted();
 
@@ -248,6 +248,14 @@ Vector<Ref<Image>> combine_channels(const Vector<Vector<PackedByteArray>> &data_
 	ERR_FAIL_COND_V(num_channels < 1 || num_channels > 4, Vector<Ref<Image>>());
 	ERR_FAIL_COND_V(p_width <= 0 || p_height <= 0 || p_depth <= 0, Vector<Ref<Image>>());
 
+	for (int c = 0; c < num_channels; c++) {
+		if (data_arrays[c].is_empty())
+			continue;
+		ERR_FAIL_COND_V(data_arrays[c].size() < p_depth, Vector<Ref<Image>>());
+		for (int z = 0; z < p_depth; z++)
+			ERR_FAIL_COND_V(data_arrays[c][z].size() < static_cast<int64_t>(p_width) * p_height, Vector<Ref<Image>>());
+	}
+
 	const Image::Format format = NoiseTexture2DChannel4::expected_format(num_channels);
 	Vector<Ref<Image>> images;
 	images.resize(p_depth);
@@ -258,7 +266,7 @@ Vector<Ref<Image>> combine_channels(const Vector<Vector<PackedByteArray>> &data_
 		uint8_t *dest_data = image_data.ptrw();
 
 		for (int c = 0; c < num_channels; c++) {
-			if (data_arrays[z].is_empty()) {
+			if (data_arrays[c].is_empty()) {
 				for (int y = 0; y < p_height; y++) {
 					for (int x = 0; x < p_width; x++) {
 						const int64_t pixel_idx = static_cast<int64_t>(y) * p_width + x;
@@ -267,7 +275,7 @@ Vector<Ref<Image>> combine_channels(const Vector<Vector<PackedByteArray>> &data_
 					}
 				}
 			} else {
-				const uint8_t *src_data = data_arrays[z][c].ptr();
+				const uint8_t *src_data = data_arrays[c][z].ptr();
 				for (int y = 0; y < p_height; y++) {
 					for (int x = 0; x < p_width; x++) {
 						const int64_t pixel_idx = static_cast<int64_t>(y) * p_width + x;

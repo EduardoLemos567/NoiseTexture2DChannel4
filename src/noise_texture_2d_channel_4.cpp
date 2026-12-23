@@ -15,15 +15,13 @@ void NoiseTexture2DChannel4::_thread_done(const Ref<Image> &p_image) {
 	}
 	_set_texture_image(p_image);
 	if (m_regen_queued) {
-		const Callable cb = callable_mp(this, &NoiseTexture2DChannel4::_thread_function);
-		m_current_task_id = WorkerThreadPool::get_singleton()->add_task(
-				cb, false, "Noise Texture 2D 4 Channel Image generation");
 		m_regen_queued = false;
+		_queue_update();
 	}
 }
 
 void NoiseTexture2DChannel4::_thread_function() {
-	const Ref<Image> generated = _generate_texture(m_noises.duplicate());
+	const Ref<Image> generated = _generate_texture();
 	callable_mp(this, &NoiseTexture2DChannel4::_thread_done)
 			.call_deferred(generated);
 }
@@ -36,14 +34,18 @@ void NoiseTexture2DChannel4::_queue_update() {
 	callable_mp(this, &NoiseTexture2DChannel4::_update_texture).call_deferred();
 }
 
-Ref<Image> NoiseTexture2DChannel4::_generate_texture(const TypedArray<NoisePerChannel> &local_noises) const {
+Ref<Image> NoiseTexture2DChannel4::_generate_texture() const {
+	godot::print_line("Before duplicate");
+	//const Ref<NoiseTexture2DChannel4> copy = duplicate(true);
+	const Ref<NoiseTexture2DChannel4> copy = Ref<NoiseTexture2DChannel4>(this);
+	godot::print_line("After duplicate");
 	Ref<Image> image;
 	Vector<Ref<Image>> images;
 
-	if (local_noises.is_empty() || (local_noises.size() > MAX_CHANNELS || local_noises.size() < MIN_CHANNELS))
+	if (copy->m_noises.is_empty() || (copy->m_noises.size() > MAX_CHANNELS || copy->m_noises.size() < MIN_CHANNELS))
 		goto BUILD_INVALID_IMAGE;
 
-	images = custom_get_image(local_noises, m_size.x, m_size.y, 1, m_in_3d_space);
+	images = custom_get_image(copy->m_noises, copy->m_size.x, copy->m_size.y, 1, copy->m_in_3d_space);
 
 	if (images.is_empty())
 		goto BUILD_INVALID_IMAGE;
@@ -53,20 +55,20 @@ Ref<Image> NoiseTexture2DChannel4::_generate_texture(const TypedArray<NoisePerCh
 	if (!image.is_valid())
 		goto BUILD_INVALID_IMAGE;
 
-	if (local_noises.size() == 1) {
-		if (m_as_normal_map)
-			image->bump_map_to_normal_map(m_bump_strength);
-		else if (!m_color_ramp.is_null())
-			image = _modulate_with_gradient(image, m_color_ramp);
+	if (copy->m_noises.size() == 1) {
+		if (copy->m_as_normal_map)
+			image->bump_map_to_normal_map(copy->m_bump_strength);
+		else if (!copy->m_color_ramp.is_null())
+			image = _modulate_with_gradient(image, copy->m_color_ramp);
 	}
 
-	if (m_generate_mipmaps)
+	if (copy->m_generate_mipmaps)
 		image->generate_mipmaps();
 
 	return image;
 
 BUILD_INVALID_IMAGE:
-	image = Image::create_empty(m_size.x, m_size.y, false, Image::FORMAT_RGBA8);
+	image = Image::create_empty(copy->m_size.x, copy->m_size.y, false, Image::FORMAT_RGBA8);
 	image->fill(Color(1, 0, 1, 1));
 
 	return image;
@@ -91,8 +93,7 @@ void NoiseTexture2DChannel4::_update_texture() {
 		} else
 			m_regen_queued = true;
 	} else {
-		const Ref<Image> new_image = _generate_texture(m_noises);
-		_set_texture_image(new_image);
+		_set_texture_image(_generate_texture());
 	}
 	m_update_queued = false;
 }
@@ -192,9 +193,6 @@ void NoiseTexture2DChannel4::_bind_methods() {
 			"set_height", "get_height2");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "generate_mipmaps"),
 			"set_generate_mipmaps", "is_generating_mipmaps");
-	ADD_PROPERTY(
-			PropertyInfo(Variant::ARRAY, "noises", PROPERTY_HINT_ARRAY_TYPE, "NoisePerChannel"),
-			"set_noises", "get_noises");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "color_ramp",
 						 PROPERTY_HINT_RESOURCE_TYPE,
 						 Gradient::get_class_static()),
@@ -206,6 +204,12 @@ void NoiseTexture2DChannel4::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "bump_strength",
 						 PROPERTY_HINT_RANGE, "0,32,0.1,or_greater"),
 			"set_bump_strength", "get_bump_strength");
+	ADD_PROPERTY(
+			PropertyInfo(Variant::ARRAY, "noises",
+					PROPERTY_HINT_ARRAY_TYPE,
+					vformat("%d/%d:%s", Variant::OBJECT,
+							PROPERTY_HINT_RESOURCE_TYPE, "NoisePerChannel")),
+			"set_noises", "get_noises");
 }
 
 void NoiseTexture2DChannel4::_validate_property(

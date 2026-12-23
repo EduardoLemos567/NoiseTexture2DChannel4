@@ -214,13 +214,18 @@ Vector<PackedByteArray> run_single(const Ref<NoisePerChannel> &p_noise, const Ve
 	const real_t blend_skirt = p_noise->get_seamless_blend_skirt();
 
 	ERR_FAIL_COND_V(blend_skirt < 0, Vector<PackedByteArray>());
-	ERR_FAIL_COND_V(p_src.is_empty() || !p_src[0].is_empty(), Vector<PackedByteArray>());
+	ERR_FAIL_COND_V(p_src.is_empty() || p_src[0].is_empty(), Vector<PackedByteArray>());
+	ERR_FAIL_COND_V(p_width <= 0 || p_height <= 0 || p_depth <= 0, Vector<PackedByteArray>());
 
 	const int skirt_width = MAX(1, p_width * blend_skirt);
 	const int skirt_height = MAX(1, p_height * blend_skirt);
 	const int src_width = p_width + skirt_width;
 	const int src_height = p_height + skirt_height;
 	const int src_depth = p_src.size();
+	const int required_depth = p_depth > 1 ? p_depth + MAX(1, p_depth * blend_skirt) : p_depth;
+	ERR_FAIL_COND_V(src_depth < required_depth, Vector<PackedByteArray>());
+	for (int z = 0; z < src_depth; z++)
+		ERR_FAIL_COND_V(p_src[z].size() != static_cast<int64_t>(src_width) * src_height, Vector<PackedByteArray>());
 	const int half_width = p_width * 0.5;
 	const int half_height = p_height * 0.5;
 	const int skirt_edge_x = MIN(p_width, half_width + skirt_width);

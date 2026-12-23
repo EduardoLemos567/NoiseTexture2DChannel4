@@ -51,7 +51,7 @@ private:
 
 	void _queue_update();
 
-	godot::Ref<godot::Image> _generate_texture(const godot::TypedArray<NoisePerChannel> &local_noises) const;
+	godot::Ref<godot::Image> _generate_texture() const;
 
 	void _update_texture();
 

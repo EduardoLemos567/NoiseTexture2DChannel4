@@ -35,7 +35,17 @@ void NoisePerChannel::set_noise(const Ref<Noise> &p_noise) {
 	if (m_noise == p_noise) {
 		return;
 	}
+
+	const Callable cb = Callable(this, "emit_changed");
+
+	if (const Ref<Noise> old_noise = m_noise; old_noise.is_valid())
+		old_noise->disconnect("changed", cb);
+
 	m_noise = p_noise;
+
+	if (const Ref<Noise> new_noise = m_noise; new_noise.is_valid())
+		new_noise->connect("changed", cb);
+
 	emit_changed();
 }
 
