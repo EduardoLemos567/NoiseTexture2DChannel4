@@ -283,7 +283,7 @@ Vector<Ref<Image>> NoiseTexture2DChannel4::custom_get_image(const TypedArray<Noi
 	VALIDATE_NOISES_SIZE(p_noises, Vector<Ref<Image>>());
 	ERR_FAIL_COND_V(p_width <= 0 || p_height <= 0 || p_depth <= 0, Vector<Ref<Image>>());
 
-	Vector<Vector<PackedByteArray>> noise_data;
+	Vector<Vector<PackedByteArray>> noise_data; //TODO: noise_data create a copy on the thread, resulting in this ref of Vector not having the changes.
 	noise_data.resize(p_noises.size());
 
 	BuildImageData::BuildImageTask task_data{

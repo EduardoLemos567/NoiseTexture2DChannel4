@@ -22,18 +22,22 @@ func _process(delta: float) -> void:
 noise = SubResource("FastNoiseLite_kcvxi")
 seamless = true
 
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_t1tq8"]
+seed = 24
+frequency = 0.0073
+
+[sub_resource type="NoisePerChannel" id="NoisePerChannel_6o3b2"]
+noise = SubResource("FastNoiseLite_t1tq8")
+seamless = true
+
 [sub_resource type="NoiseTexture2DChannel4" id="NoiseTexture2DChannel4_mjj71"]
-width = 2048
-height = 2048
 generate_mipmaps = false
 in_3d_space = true
-noises = Array[NoisePerChannel]([SubResource("NoisePerChannel_jf4il")])
+noises = Array[NoisePerChannel]([SubResource("NoisePerChannel_jf4il"), SubResource("NoisePerChannel_6o3b2")])
 
 [sub_resource type="FastNoiseLite" id="FastNoiseLite_qtu10"]
 
 [sub_resource type="NoiseTexture2D" id="NoiseTexture2D_t3251"]
-width = 2048
-height = 2048
 generate_mipmaps = false
 noise = SubResource("FastNoiseLite_qtu10")
 seamless = true
@@ -50,13 +54,13 @@ script = SubResource("GDScript_ufe2x")
 
 [node name="TextureRect" type="TextureRect" parent="." unique_id=708902664]
 layout_mode = 0
-offset_right = 1024.0
-offset_bottom = 1024.0
+offset_right = 512.0
+offset_bottom = 512.0
 texture = SubResource("NoiseTexture2DChannel4_mjj71")
 
 [node name="TextureRect2" type="TextureRect" parent="." unique_id=1369275456]
 layout_mode = 0
-offset_left = 2048.0
-offset_right = 4096.0
-offset_bottom = 2048.0
+offset_left = 512.0
+offset_right = 1024.0
+offset_bottom = 512.0
 texture = SubResource("NoiseTexture2D_t3251")

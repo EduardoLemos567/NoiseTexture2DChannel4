@@ -34,14 +34,14 @@ struct TaskRunner {
 	struct NativeTask {
 		NativeTaskFunc func = nullptr;
 		void *user_data = nullptr;
-		int64_t id = godot::WorkerThreadPool::INVALID_TASK_ID;
+		godot::WorkerThreadPool::TaskID id = godot::WorkerThreadPool::INVALID_TASK_ID;
 	};
 
 	struct GroupTask {
 		GroupTaskFunc func = nullptr;
 		void *user_data = nullptr;
 		int32_t group_size = 0;
-		int64_t id = godot::WorkerThreadPool::INVALID_TASK_ID;
+		godot::WorkerThreadPool::GroupID id = godot::WorkerThreadPool::INVALID_TASK_ID;
 	};
 
 	GroupTask group_task;
@@ -56,7 +56,7 @@ struct TaskRunner {
 				godot::MAX(1, godot::OS::get_singleton()->get_processor_count() - 2),
 				false // low priority
 		);
-		pool->wait_for_task_completion(group_task.id);
+		pool->wait_for_group_task_completion(group_task.id);
 	}
 
 	void run_all_native_tasks() {
