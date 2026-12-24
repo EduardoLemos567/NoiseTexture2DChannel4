@@ -16,34 +16,18 @@ func _process(delta: float) -> void:
 	pass
 "
 
-[sub_resource type="Gradient" id="Gradient_dbmio"]
-offsets = PackedFloat32Array(0, 0.47906977, 0.82790697)
-colors = PackedColorArray(1, 0, 0, 1, 0, 1, 0.3359759, 1, 1, 0.7099005, 0, 1)
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_kcvxi"]
 
-[sub_resource type="FastNoiseLite" id="FastNoiseLite_xkete"]
-
-[sub_resource type="NoisePerChannel" id="NoisePerChannel_5ge3v"]
-noise = SubResource("FastNoiseLite_xkete")
-
-[sub_resource type="FastNoiseLite" id="FastNoiseLite_7qyeh"]
-seed = 4
-
-[sub_resource type="NoisePerChannel" id="NoisePerChannel_tjige"]
-noise = SubResource("FastNoiseLite_7qyeh")
+[sub_resource type="NoisePerChannel" id="NoisePerChannel_jf4il"]
+noise = SubResource("FastNoiseLite_kcvxi")
 seamless = true
-
-[sub_resource type="FastNoiseLite" id="FastNoiseLite_g2trf"]
-seed = 1
-
-[sub_resource type="NoisePerChannel" id="NoisePerChannel_qt3qe"]
-noise = SubResource("FastNoiseLite_g2trf")
 
 [sub_resource type="NoiseTexture2DChannel4" id="NoiseTexture2DChannel4_mjj71"]
 width = 2048
 height = 2048
 generate_mipmaps = false
-color_ramp = SubResource("Gradient_dbmio")
-noises = Array[NoisePerChannel]([SubResource("NoisePerChannel_5ge3v"), SubResource("NoisePerChannel_tjige"), SubResource("NoisePerChannel_qt3qe")])
+in_3d_space = true
+noises = Array[NoisePerChannel]([SubResource("NoisePerChannel_jf4il")])
 
 [sub_resource type="FastNoiseLite" id="FastNoiseLite_qtu10"]
 
@@ -72,8 +56,7 @@ texture = SubResource("NoiseTexture2DChannel4_mjj71")
 
 [node name="TextureRect2" type="TextureRect" parent="." unique_id=1369275456]
 layout_mode = 0
-offset_left = 4518.0
-offset_top = 25.0
-offset_right = 5542.0
-offset_bottom = 1049.0
+offset_left = 2048.0
+offset_right = 4096.0
+offset_bottom = 2048.0
 texture = SubResource("NoiseTexture2D_t3251")

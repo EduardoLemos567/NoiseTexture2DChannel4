@@ -26,21 +26,68 @@ struct ScopedTimer {
 	}
 };
 #endif
-inline void ParallelFor(const int p_end, void (*p_func)(void *, uint32_t), void *p_userdata) {
-	const int max_bg_tasks = godot::MAX(1, godot::OS::get_singleton()->get_processor_count() - 2);
 
-	godot::WorkerThreadPool *pool = godot::WorkerThreadPool::get_singleton();
+struct TaskRunner {
+	using NativeTaskFunc = void (*)(void *);
+	using GroupTaskFunc = void (*)(void *, uint32_t);
 
-	const int64_t group_id = pool->add_native_group_task(
-			p_func,
-			p_userdata,
-			p_end, // elements = p_end (calls p_func with p_y = p_end - 1)
-			max_bg_tasks,
-			false // low priority
-	);
+	struct NativeTask {
+		NativeTaskFunc func = nullptr;
+		void *user_data = nullptr;
+		int64_t id = godot::WorkerThreadPool::INVALID_TASK_ID;
+	};
 
-	pool->wait_for_group_task_completion(group_id);
-}
+	struct GroupTask {
+		GroupTaskFunc func = nullptr;
+		void *user_data = nullptr;
+		int32_t group_size = 0;
+		int64_t id = godot::WorkerThreadPool::INVALID_TASK_ID;
+	};
+
+	GroupTask group_task;
+	godot::Vector<NativeTask> native_tasks;
+
+	void run_wait_group_task() {
+		godot::WorkerThreadPool *pool = godot::WorkerThreadPool::get_singleton();
+		group_task.id = pool->add_native_group_task(
+				group_task.func,
+				group_task.user_data,
+				group_task.group_size,
+				godot::MAX(1, godot::OS::get_singleton()->get_processor_count() - 2),
+				false // low priority
+		);
+		pool->wait_for_task_completion(group_task.id);
+	}
+
+	void run_all_native_tasks() {
+		godot::WorkerThreadPool *pool = godot::WorkerThreadPool::get_singleton();
+
+		for (NativeTask &task : native_tasks) {
+			if (task.id == godot::WorkerThreadPool::INVALID_TASK_ID)
+				task.id = pool->add_native_task(task.func, task.user_data, false);
+		}
+	}
+
+	void run_last_native_task() {
+		godot::WorkerThreadPool *pool = godot::WorkerThreadPool::get_singleton();
+
+		if (!native_tasks.is_empty()) {
+			NativeTask &task = native_tasks.write[native_tasks.size() - 1];
+			if (task.id == godot::WorkerThreadPool::INVALID_TASK_ID)
+				task.id = pool->add_native_task(task.func, task.user_data, false);
+		}
+	}
+
+	void wait_all_native_tasks() {
+		godot::WorkerThreadPool *pool = godot::WorkerThreadPool::get_singleton();
+		for (NativeTask &task : native_tasks) {
+			if (task.id != godot::WorkerThreadPool::INVALID_TASK_ID) {
+				pool->wait_for_task_completion(task.id);
+				task.id = godot::WorkerThreadPool::INVALID_TASK_ID;
+			}
+		}
+	}
+};
 
 } //namespace Helper
 

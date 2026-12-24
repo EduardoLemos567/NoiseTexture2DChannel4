@@ -7,11 +7,21 @@
 
 #include "godot_cpp/classes/image.hpp"
 #include "godot_cpp/classes/noise.hpp"
+#include "helper.h"
 #include "noise_per_channel.h"
 
 namespace BuildImageData {
 
-godot::Vector<godot::PackedByteArray> run_single(const godot::Ref<NoisePerChannel> &p_noise, int p_width, int p_height, int p_depth, bool p_in_3d_space);
+struct BuildImageTask {
+	const godot::TypedArray<NoisePerChannel> noises;
+	const int width;
+	const int height;
+	const int depth;
+	const bool in_3d_space;
+	godot::Vector<godot::Vector<godot::PackedByteArray>> result_arrays;
+	static void process_each(void *p_user_data, uint32_t p_index);
+};
+
 godot::Vector<godot::Ref<godot::Image>> combine_channels(const godot::Vector<godot::Vector<godot::PackedByteArray>> &data_arrays, int p_width, int p_height, int p_depth);
 
 } //namespace BuildImageData

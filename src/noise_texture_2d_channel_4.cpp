@@ -4,8 +4,19 @@
 #include "build_image_data.h"
 #include "godot_cpp/classes/engine.hpp"
 #include "godot_cpp/classes/rendering_server.hpp"
+#include "helper.h"
 
 using namespace godot;
+
+namespace {
+template <typename T>
+void custom_mem_delete(T *&ptr) {
+	if (ptr == nullptr)
+		return;
+	memdelete(ptr);
+	ptr = nullptr;
+}
+} //namespace
 
 void NoiseTexture2DChannel4::_thread_done(const Ref<Image> &p_image) {
 	if (m_current_task_id != WorkerThreadPool::INVALID_TASK_ID) {
@@ -21,7 +32,7 @@ void NoiseTexture2DChannel4::_thread_done(const Ref<Image> &p_image) {
 }
 
 void NoiseTexture2DChannel4::_thread_function() {
-	const Ref<Image> generated = _generate_texture(m_generation_snapshot);
+	const Ref<Image> generated = _generate_texture();
 	callable_mp(this, &NoiseTexture2DChannel4::_thread_done)
 			.call_deferred(generated);
 }
@@ -34,55 +45,41 @@ void NoiseTexture2DChannel4::_queue_update() {
 	callable_mp(this, &NoiseTexture2DChannel4::_update_texture).call_deferred();
 }
 
-bool NoiseTexture2DChannel4::_capture_snapshot(GenerationSnapshot &r_snapshot) const {
-	GenerationSnapshot snapshot;
-	snapshot.size = m_size;
-	snapshot.in_3d_space = m_in_3d_space;
-	snapshot.generate_mipmaps = m_generate_mipmaps;
-	snapshot.as_normal_map = m_as_normal_map;
-	snapshot.bump_strength = m_bump_strength;
+void NoiseTexture2DChannel4::_capture_snapshot() {
+	custom_mem_delete(m_snapshot);
 
-	if (m_color_ramp.is_valid()) {
-		snapshot.color_ramp = m_color_ramp->duplicate(true);
-		ERR_FAIL_COND_V_MSG(snapshot.color_ramp.is_null(), false, "Failed to duplicate the color ramp for texture generation.");
+	const Ref<Gradient> ramp_copy = m_color_ramp.is_valid()
+			? Ref<Gradient>(m_color_ramp->duplicate(true))
+			: Ref<Gradient>();
+
+	TypedArray<NoisePerChannel> noises_copy;
+	noises_copy.resize(m_noises.size());
+	for (int i = 0; i < m_noises.size(); i++) {
+		if (const Ref<NoisePerChannel> noise = m_noises[i]; noise.is_valid())
+			noises_copy[i] = noise->clone();
 	}
 
-	for (int i = 0; i < m_noises.size(); ++i) {
-		const Ref<NoisePerChannel> source = m_noises[i];
-		if (source.is_null()) {
-			snapshot.noises.append(Variant());
-			continue;
-		}
-
-		Ref<NoisePerChannel> channel;
-		channel.instantiate();
-		const Ref<Noise> source_noise = source->get_noise();
-		if (source_noise.is_valid()) {
-			const Ref<Noise> noise_copy = source_noise->duplicate(true);
-			ERR_FAIL_COND_V_MSG(noise_copy.is_null(), false, "Failed to duplicate a noise resource for texture generation.");
-			channel->set_noise(noise_copy);
-		}
-		channel->set_seamless(source->is_seamless());
-		channel->set_seamless_blend_skirt(source->get_seamless_blend_skirt());
-		channel->set_inverted(source->is_inverted());
-		channel->set_normalized(source->is_normalized());
-		snapshot.noises.append(channel);
-	}
-
-	r_snapshot = snapshot;
-	return true;
+	m_snapshot = memnew(Snapshot(
+			m_size,
+			m_in_3d_space,
+			m_generate_mipmaps,
+			m_as_normal_map,
+			m_bump_strength,
+			ramp_copy,
+			noises_copy));
 }
 
-Ref<Image> NoiseTexture2DChannel4::_generate_texture(const GenerationSnapshot &p_snapshot) {
+Ref<Image> NoiseTexture2DChannel4::_generate_texture() {
 	Ref<Image> image;
 	Vector<Ref<Image>> images;
+	ERR_FAIL_NULL_V(m_snapshot, image);
 
-	print_line("Generating texture with " + String::num_int64(p_snapshot.noises.size()) + " channels, size: " + String::num_int64(p_snapshot.size.x) + "x" + String::num_int64(p_snapshot.size.y) + ", in 3D space: " + (p_snapshot.in_3d_space ? "true" : "false"));
+	print_line("Generating texture with " + String::num_int64(m_snapshot->noises.size()) + " channels, size: " + String::num_int64(m_snapshot->size.x) + "x" + String::num_int64(m_snapshot->size.y) + ", in 3D space: " + (m_snapshot->in_3d_space ? "true" : "false"));
 
-	if (p_snapshot.noises.is_empty() || (p_snapshot.noises.size() > MAX_CHANNELS || p_snapshot.noises.size() < MIN_CHANNELS))
+	if (m_snapshot->noises.is_empty() || (m_snapshot->noises.size() > MAX_CHANNELS || m_snapshot->noises.size() < MIN_CHANNELS))
 		goto BUILD_INVALID_IMAGE;
 
-	images = custom_get_image(p_snapshot.noises, p_snapshot.size.x, p_snapshot.size.y, 1, p_snapshot.in_3d_space);
+	images = custom_get_image(m_snapshot->noises, m_snapshot->size.x, m_snapshot->size.y, 1, m_snapshot->in_3d_space);
 
 	if (images.is_empty())
 		goto BUILD_INVALID_IMAGE;
@@ -92,22 +89,24 @@ Ref<Image> NoiseTexture2DChannel4::_generate_texture(const GenerationSnapshot &p
 	if (!image.is_valid())
 		goto BUILD_INVALID_IMAGE;
 
-	if (p_snapshot.noises.size() == 1) {
-		if (p_snapshot.as_normal_map)
-			image->bump_map_to_normal_map(p_snapshot.bump_strength);
-		else if (!p_snapshot.color_ramp.is_null())
-			image = _modulate_with_gradient(image, p_snapshot.color_ramp);
+	if (m_snapshot->noises.size() == 1) {
+		if (m_snapshot->as_normal_map)
+			image->bump_map_to_normal_map(m_snapshot->bump_strength);
+		else if (!m_snapshot->color_ramp.is_null())
+			image = _modulate_with_gradient(image, m_snapshot->color_ramp);
 	}
 
-	if (p_snapshot.generate_mipmaps)
+	if (m_snapshot->generate_mipmaps)
 		image->generate_mipmaps();
 
+	custom_mem_delete(m_snapshot);
 	return image;
 
 BUILD_INVALID_IMAGE:
-	image = Image::create_empty(p_snapshot.size.x, p_snapshot.size.y, false, Image::FORMAT_RGB8);
+	image = Image::create_empty(m_snapshot->size.x, m_snapshot->size.y, false, Image::FORMAT_RGB8);
 	image->fill(Color(1, 0, 1));
 
+	custom_mem_delete(m_snapshot);
 	return image;
 }
 
@@ -123,18 +122,16 @@ void NoiseTexture2DChannel4::_update_texture() {
 
 	if (use_thread) {
 		if (m_current_task_id == WorkerThreadPool::INVALID_TASK_ID) {
-			if (_capture_snapshot(m_generation_snapshot)) {
-				m_current_task_id = WorkerThreadPool::get_singleton()->add_task(
-						callable_mp(this, &NoiseTexture2DChannel4::_thread_function), false,
-						"Noise Texture 4Channel Image generation");
-				m_regen_queued = false;
-			}
+			_capture_snapshot();
+			m_current_task_id = WorkerThreadPool::get_singleton()->add_task(
+					callable_mp(this, &NoiseTexture2DChannel4::_thread_function),
+					false, "Noise Texture 4Channel Image generation");
+			m_regen_queued = false;
 		} else
 			m_regen_queued = true;
 	} else {
-		GenerationSnapshot snapshot;
-		if (_capture_snapshot(snapshot))
-			_set_texture_image(_generate_texture(snapshot));
+		_capture_snapshot();
+		_set_texture_image(_generate_texture());
 	}
 	m_update_queued = false;
 }
@@ -289,35 +286,24 @@ Vector<Ref<Image>> NoiseTexture2DChannel4::custom_get_image(const TypedArray<Noi
 	Vector<Vector<PackedByteArray>> noise_data;
 	noise_data.resize(p_noises.size());
 
-	for (int i = 0; i < p_noises.size(); ++i) {
-		const Ref<NoisePerChannel> per_channel = p_noises[i];
-		if (per_channel.is_null() || per_channel->get_noise().is_null())
-			continue;
+	BuildImageData::BuildImageTask task_data{
+		p_noises,
+		p_width,
+		p_height,
+		p_depth,
+		p_in_3d_space,
+		noise_data
+	};
 
-		if (per_channel->is_seamless()) {
-			const real_t seamless_blend_skirt = per_channel->get_seamless_blend_skirt();
-			const int skirt_width = MAX(1, p_width * seamless_blend_skirt);
-			const int skirt_height = MAX(1, p_height * seamless_blend_skirt);
-			const int skirt_depth = MAX(1, p_depth * seamless_blend_skirt);
+	Helper::TaskRunner task_runner;
 
-			const int src_width = p_width + skirt_width;
-			const int src_height = p_height + skirt_height;
-			const int src_depth = p_depth + skirt_depth;
+	task_runner.group_task = Helper::TaskRunner::GroupTask{
+		&BuildImageData::BuildImageTask::process_each,
+		&task_data,
+		static_cast<int32_t>(p_noises.size())
+	};
 
-			noise_data.write[i] = BuildImageData::run_single(per_channel, src_width, src_height, src_depth, p_in_3d_space);
-		} else
-			noise_data.write[i] = BuildImageData::run_single(per_channel, p_width, p_height, p_depth, p_in_3d_space);
-	}
-
-	for (int i = 0; i < p_noises.size(); ++i) {
-		const Ref<NoisePerChannel> per_channel = p_noises[i];
-
-		if (per_channel.is_null() || per_channel->get_noise().is_null())
-			continue;
-
-		if (per_channel->is_seamless())
-			noise_data.write[i] = ApplySeamless::run_single(per_channel, noise_data[i], p_width, p_height, p_depth);
-	}
+	task_runner.run_wait_group_task();
 
 	return BuildImageData::combine_channels(noise_data, p_width, p_height, p_depth);
 }
@@ -546,4 +532,6 @@ NoiseTexture2DChannel4::~NoiseTexture2DChannel4() {
 		WorkerThreadPool::get_singleton()->wait_for_task_completion(
 				m_current_task_id);
 	}
+
+	custom_mem_delete(m_snapshot);
 }

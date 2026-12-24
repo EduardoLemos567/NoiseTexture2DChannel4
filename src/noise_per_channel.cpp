@@ -96,3 +96,13 @@ void NoisePerChannel::set_normalized(const bool p_normalized) {
 bool NoisePerChannel::is_normalized() const {
 	return m_normalized;
 }
+Ref<NoisePerChannel> NoisePerChannel::clone() const {
+	Ref<NoisePerChannel> new_noise_per_channel;
+	new_noise_per_channel.instantiate();
+	new_noise_per_channel->set_noise(m_noise->duplicate(true));
+	new_noise_per_channel->set_seamless(m_seamless);
+	new_noise_per_channel->set_seamless_blend_skirt(m_seamless_blend_skirt);
+	new_noise_per_channel->set_inverted(m_inverted);
+	new_noise_per_channel->set_normalized(m_normalized);
+	return new_noise_per_channel;
+}

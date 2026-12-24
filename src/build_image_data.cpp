@@ -2,6 +2,8 @@
 // Created by eduardo on 21/12/2026.
 //
 #include "build_image_data.h"
+
+#include "apply_seamless.h"
 #include "helper.h"
 #include "noise_texture_2d_channel_4.h"
 
@@ -56,16 +58,15 @@ _ALWAYS_INLINE_ void read_noise_unnormalized(const Noise *p_noise, const int p_w
 
 struct UnnormalizedNoiseTask {
 	const Noise *noise_ptr;
-	uint8_t *result_data_ptrw;
+	uint8_t *result_ptrw;
 	const int width;
 	const int z;
 	const float multi;
 	const bool in_3d_space;
-	// ReSharper disable once CppParameterMayBeConstPtrOrRef
-	static void process(void *p_userdata, const uint32_t p_y) {
-		const UnnormalizedNoiseTask *data = static_cast<const UnnormalizedNoiseTask *>(p_userdata);
+	static void process_each(void *p_userdata, const uint32_t p_y) {
+		const UnnormalizedNoiseTask *data = static_cast<UnnormalizedNoiseTask *>(p_userdata);
 		const int64_t row_byte_size = data->width;
-		uint8_t *row_dst = data->result_data_ptrw + static_cast<int64_t>(p_y) * row_byte_size;
+		uint8_t *row_dst = data->result_ptrw + static_cast<int64_t>(p_y) * row_byte_size;
 		constexpr float offset = 127.5f;
 
 		if (data->in_3d_space)
@@ -77,16 +78,15 @@ struct UnnormalizedNoiseTask {
 
 struct NormalizedNoiseReadTask {
 	const Noise *noise_ptr;
-	float *noise_values_ptrw;
+	float *result_ptrw;
 	real_t *row_min_vals; // Flat [height]
 	real_t *row_max_vals; // Flat [height]
 	const int64_t slice_float_offset;
 	const int width;
 	const int z;
 	const bool in_3d_space;
-	// ReSharper disable once CppParameterMayBeConstPtrOrRef
-	static void process(void *p_userdata, const uint32_t p_y) {
-		const NormalizedNoiseReadTask *data = static_cast<const NormalizedNoiseReadTask *>(p_userdata);
+	static void process_each(void *p_userdata, const uint32_t p_y) {
+		const NormalizedNoiseReadTask *data = static_cast<NormalizedNoiseReadTask *>(p_userdata);
 		const int64_t row_stride = data->width;
 		int64_t row_base_idx = data->slice_float_offset + static_cast<int64_t>(p_y) * row_stride;
 
@@ -94,28 +94,27 @@ struct NormalizedNoiseReadTask {
 		data->row_max_vals[p_y] = -FLT_MAX;
 
 		if (data->in_3d_space)
-			read_noise_normalized<true>(data->noise_ptr, data->width, p_y, data->z, data->noise_values_ptrw, row_base_idx, data->row_min_vals[p_y], data->row_max_vals[p_y]);
+			read_noise_normalized<true>(data->noise_ptr, data->width, p_y, data->z, data->result_ptrw, row_base_idx, data->row_min_vals[p_y], data->row_max_vals[p_y]);
 		else
-			read_noise_normalized<false>(data->noise_ptr, data->width, p_y, 0, data->noise_values_ptrw, row_base_idx, data->row_min_vals[p_y], data->row_max_vals[p_y]);
+			read_noise_normalized<false>(data->noise_ptr, data->width, p_y, 0, data->result_ptrw, row_base_idx, data->row_min_vals[p_y], data->row_max_vals[p_y]);
 	}
 };
 
 struct NormalizedNoiseWriteTask {
 	const float *noise_values_ptr;
-	uint8_t *result_data_ptrw;
+	uint8_t *result_ptrw;
 	const real_t min_val;
 	const real_t max_val;
 	const float scale;
 	const int64_t slice_float_offset;
 	const int width;
 	const bool invert;
-	// ReSharper disable once CppParameterMayBeConstPtrOrRef
-	static void process(void *p_userdata, const uint32_t p_y) {
-		const NormalizedNoiseWriteTask *data = static_cast<const NormalizedNoiseWriteTask *>(p_userdata);
+	static void process_each(void *p_userdata, const uint32_t p_y) {
+		const NormalizedNoiseWriteTask *data = static_cast<NormalizedNoiseWriteTask *>(p_userdata);
 		const int64_t row_byte_size = data->width;
 		const int64_t row_stride = row_byte_size;
 		int64_t row_base_idx = data->slice_float_offset + static_cast<int64_t>(p_y) * row_stride;
-		uint8_t *row_dst = data->result_data_ptrw + static_cast<int64_t>(p_y) * row_byte_size;
+		uint8_t *row_dst = data->result_ptrw + static_cast<int64_t>(p_y) * row_byte_size;
 
 		if (data->invert)
 			write_noise_normalized<true>(data->width, data->noise_values_ptr, data->max_val, 0, row_base_idx, row_dst, data->scale);
@@ -124,9 +123,7 @@ struct NormalizedNoiseWriteTask {
 	}
 };
 
-} //namespace
-
-Vector<PackedByteArray> run_single(const Ref<NoisePerChannel> &p_noise, const int p_width, const int p_height, const int p_depth, const bool p_in_3d_space) {
+Vector<PackedByteArray> build_image_data(const Ref<NoisePerChannel> &p_noise, const int p_width, const int p_height, const int p_depth, const bool p_in_3d_space) {
 #if PROFILE_TIME
 	Helper::ScopedTimer timer{ "build_image" };
 #endif
@@ -161,7 +158,7 @@ Vector<PackedByteArray> run_single(const Ref<NoisePerChannel> &p_noise, const in
 				row_min_vals.resize(p_height);
 				row_max_vals.resize(p_height);
 
-				NormalizedNoiseReadTask read_task = {
+				NormalizedNoiseReadTask task_data = {
 					p_noise->get_noise().ptr(),
 					noise_values_ptrw,
 					row_min_vals.ptrw(),
@@ -172,7 +169,13 @@ Vector<PackedByteArray> run_single(const Ref<NoisePerChannel> &p_noise, const in
 					p_in_3d_space,
 				};
 
-				Helper::ParallelFor(p_height, &NormalizedNoiseReadTask::process, &read_task);
+				Helper::TaskRunner task_runner{
+					.group_task{
+							&NormalizedNoiseReadTask::process_each,
+							&task_data,
+							static_cast<int32_t>(p_height) }
+				};
+				task_runner.run_wait_group_task();
 
 				for (int y = 0; y < p_height; y++) {
 					min_val = MIN(min_val, row_min_vals[y]);
@@ -196,7 +199,7 @@ Vector<PackedByteArray> run_single(const Ref<NoisePerChannel> &p_noise, const in
 			if (is_empty_channel)
 				memset(result_data_ptrw, 0, image_byte_size);
 			else {
-				NormalizedNoiseWriteTask write_task = {
+				NormalizedNoiseWriteTask task_data = {
 					noise_values_ptrw,
 					result_data_ptrw,
 					min_val,
@@ -207,7 +210,13 @@ Vector<PackedByteArray> run_single(const Ref<NoisePerChannel> &p_noise, const in
 					is_inverted,
 				};
 
-				Helper::ParallelFor(p_height, &NormalizedNoiseWriteTask::process, &write_task);
+				Helper::TaskRunner task_runner{
+					.group_task{
+							&NormalizedNoiseWriteTask::process_each,
+							&task_data,
+							static_cast<int32_t>(p_height) }
+				};
+				task_runner.run_wait_group_task();
 			}
 			result_arrays.write[z] = result_data;
 		}
@@ -233,7 +242,13 @@ Vector<PackedByteArray> run_single(const Ref<NoisePerChannel> &p_noise, const in
 					p_in_3d_space,
 				};
 
-				Helper::ParallelFor(p_height, &UnnormalizedNoiseTask::process, &task_data);
+				Helper::TaskRunner task_runner{
+					.group_task{
+							&UnnormalizedNoiseTask::process_each,
+							&task_data,
+							static_cast<int32_t>(p_height) }
+				};
+				task_runner.run_wait_group_task();
 			}
 
 			result_arrays.write[z] = result_data;
@@ -241,6 +256,32 @@ Vector<PackedByteArray> run_single(const Ref<NoisePerChannel> &p_noise, const in
 	}
 
 	return result_arrays;
+}
+
+} //namespace
+
+void BuildImageTask::process_each(void *p_user_data, const uint32_t p_index) {
+	BuildImageTask *data = static_cast<BuildImageTask *>(p_user_data);
+
+	const Ref<NoisePerChannel> per_channel = data->noises[p_index];
+
+	if (per_channel.is_null() || per_channel->get_noise().is_null())
+		return;
+
+	if (per_channel->is_seamless()) {
+		const real_t seamless_blend_skirt = per_channel->get_seamless_blend_skirt();
+		const int skirt_width = MAX(1, data->width * seamless_blend_skirt);
+		const int skirt_height = MAX(1, data->height * seamless_blend_skirt);
+		const int skirt_depth = MAX(1, data->depth * seamless_blend_skirt);
+
+		const int src_width = data->width + skirt_width;
+		const int src_height = data->height + skirt_height;
+		const int src_depth = data->depth + skirt_depth; //TODO: when depth is so small, make it 1, because its being 2 and doesnt do any difference.
+
+		const Vector<PackedByteArray> temp_data = build_image_data(per_channel, src_width, src_height, src_depth, data->in_3d_space);
+		data->result_arrays.write[p_index] = ApplySeamless::apply(per_channel, temp_data, data->width, data->height, data->depth);
+	} else
+		data->result_arrays.write[p_index] = build_image_data(per_channel, data->width, data->height, data->depth, data->in_3d_space);
 }
 Vector<Ref<Image>> combine_channels(const Vector<Vector<PackedByteArray>> &data_arrays, int p_width, int p_height, int p_depth) {
 	const int num_channels = data_arrays.size();

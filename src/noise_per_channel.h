@@ -35,6 +35,8 @@ public:
 
 	void set_normalized(bool p_normalized);
 	bool is_normalized() const;
+
+	godot::Ref<NoisePerChannel> clone() const;
 };
 
 #endif //NOISETEXTURE2DCHANNEL4_NOISE_PER_CHANNEL_H

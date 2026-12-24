@@ -12,8 +12,8 @@
 
 namespace ApplySeamless {
 
-godot::Vector<godot::PackedByteArray> run_single(const godot::Ref<NoisePerChannel> &p_noise, const godot::Vector<godot::PackedByteArray> &p_src, int p_width, int p_height, int p_depth);
+godot::Vector<godot::PackedByteArray> apply(const godot::Ref<NoisePerChannel> &p_noise, const godot::Vector<godot::PackedByteArray> &p_src, int p_width, int p_height, int p_depth);
 
-} //namespace ApplySeamless
+}
 
-#endif //GODOT_CPP_TEMPLATE_APPLY_SEAMLESS_H
+#endif

@@ -26,19 +26,28 @@ public:
 	static constexpr int32_t MAX_CHANNELS = 4;
 
 private:
-	struct GenerationSnapshot {
-		godot::Size2i size;
-		bool in_3d_space;
-		bool generate_mipmaps;
-		bool as_normal_map;
-		float bump_strength;
-		godot::Ref<godot::Gradient> color_ramp;
-		godot::TypedArray<NoisePerChannel> noises;
+	struct Snapshot {
+		Snapshot(const godot::Size2i &size, const bool in_3_d_space, const bool generate_mipmaps,
+				const bool as_normal_map, const float bump_strength, const godot::Ref<godot::Gradient> &color_ramp,
+				const godot::TypedArray<NoisePerChannel> &noises) : size(size),
+																	in_3d_space(in_3_d_space),
+																	generate_mipmaps(generate_mipmaps),
+																	as_normal_map(as_normal_map),
+																	bump_strength(bump_strength),
+																	color_ramp(color_ramp),
+																	noises(noises) {}
+		const godot::Size2i size;
+		const bool in_3d_space;
+		const bool generate_mipmaps;
+		const bool as_normal_map;
+		const float bump_strength;
+		const godot::Ref<godot::Gradient> color_ramp;
+		const godot::TypedArray<NoisePerChannel> noises;
 	};
 
+	Snapshot *m_snapshot = nullptr;
 	godot::Ref<godot::Image> m_image;
 	godot::WorkerThreadPool::TaskID m_current_task_id = godot::WorkerThreadPool::INVALID_TASK_ID;
-	GenerationSnapshot m_generation_snapshot;
 
 	bool m_first_time = true;
 	bool m_update_queued = false;
@@ -62,9 +71,9 @@ private:
 
 	void _queue_update();
 
-	bool _capture_snapshot(GenerationSnapshot &r_snapshot) const;
+	void _capture_snapshot();
 
-	static godot::Ref<godot::Image> _generate_texture(const GenerationSnapshot &p_snapshot);
+	godot::Ref<godot::Image> _generate_texture();
 
 	void _update_texture();
 

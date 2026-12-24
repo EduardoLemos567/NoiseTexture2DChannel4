@@ -76,9 +76,8 @@ struct SwizzleQ14Task {
 	const ImageBuffer src_reader;
 	const ImageBuffer dest_writer;
 	const int width;
-	// ReSharper disable once CppParameterMayBeConstPtrOrRef
-	static void process(void *p_userdata, const uint32_t p_y) {
-		const SwizzleQ14Task *data = static_cast<const SwizzleQ14Task *>(p_userdata);
+	static void process_each(void *p_userdata, const uint32_t p_y) {
+		const SwizzleQ14Task *data = static_cast<SwizzleQ14Task *>(p_userdata);
 		for (int x = 0; x < data->width; x++) {
 			// src_reader has a half offset and the shorter modulo ignores the skirt.
 			// It reads and writes in Q1-4 order (see map above), skipping the
@@ -101,9 +100,8 @@ struct BlendVerticalTask {
 	int repeats() const {
 		return skirt_edge_x - half_width;
 	}
-	// ReSharper disable once CppParameterMayBeConstPtrOrRef
-	static void process(void *p_userdata, const uint32_t p_i) {
-		const BlendVerticalTask *data = static_cast<const BlendVerticalTask *>(p_userdata);
+	static void process_each(void *p_userdata, const uint32_t p_i) {
+		const BlendVerticalTask *data = static_cast<BlendVerticalTask *>(p_userdata);
 		const int x = data->half_width + p_i;
 		const int alpha = calculate_alpha(x, data->half_width, data->skirt_width);
 		for (int y = 0; y < data->height; y++) {
@@ -133,9 +131,8 @@ struct BlendHorizontalTask {
 	int repeats() const {
 		return skirt_edge_y - half_height;
 	}
-	// ReSharper disable once CppParameterMayBeConstPtrOrRef
-	static void process(void *p_userdata, const uint32_t p_i) {
-		const BlendHorizontalTask *data = static_cast<const BlendHorizontalTask *>(p_userdata);
+	static void process_each(void *p_userdata, const uint32_t p_i) {
+		const BlendHorizontalTask *data = static_cast<BlendHorizontalTask *>(p_userdata);
 		const int y = data->half_height + p_i;
 		const int alpha = calculate_alpha(y, data->half_height, data->skirt_height);
 		for (int x = 0; x < data->width; x++) {
@@ -164,9 +161,8 @@ struct BlendSquareTask {
 	int repeats() const {
 		return skirt_edge_y - half_height;
 	}
-	// ReSharper disable once CppParameterMayBeConstPtrOrRef
-	static void process(void *p_userdata, const uint32_t p_i) {
-		const BlendSquareTask *data = static_cast<const BlendSquareTask *>(p_userdata);
+	static void process_each(void *p_userdata, const uint32_t p_i) {
+		const BlendSquareTask *data = static_cast<BlendSquareTask *>(p_userdata);
 		const int y = data->half_height + p_i;
 		for (int x = data->half_width; x < data->skirt_edge_x; x++) {
 			const int xpos = calculate_alpha(x, data->half_width, data->skirt_width);
@@ -187,7 +183,7 @@ struct BlendSquareTask {
 };
 } //namespace
 
-Vector<PackedByteArray> run_single(const Ref<NoisePerChannel> &p_noise, const Vector<PackedByteArray> &p_src, const int p_width, const int p_height, const int p_depth) {
+Vector<PackedByteArray> apply(const Ref<NoisePerChannel> &p_noise, const Vector<PackedByteArray> &p_src, const int p_width, const int p_height, const int p_depth) {
 	/*
 	To make a seamless image, we swap the quadrants so the edges are perfect matches.
 	We initially get a 10% larger image so we have an overlap we can use to blend over the seams.
@@ -264,58 +260,85 @@ Vector<PackedByteArray> run_single(const Ref<NoisePerChannel> &p_noise, const Ve
 				p_height,
 			};
 
-			// Swap the quadrants to make edges seamless.
-			SwizzleQ14Task swizzle_q14_task = {
-				src_reader,
-				dest_writer,
-				p_width,
-			};
-			Helper::ParallelFor(p_height, &SwizzleQ14Task::process, &swizzle_q14_task);
+			{
+				// Swap the quadrants to make edges seamless.
+				SwizzleQ14Task task_data = {
+					src_reader,
+					dest_writer,
+					p_width,
+				};
 
-			// Blend the vertical skirt over the middle seam.
-			BlendVerticalTask blend_vertical_task = {
-				src_reader,
-				dest_reader,
-				dest_writer,
-				p_height,
-				half_width,
-				half_height,
-				skirt_edge_x,
-				skirt_edge_y,
-				skirt_width,
-			};
-			Helper::ParallelFor(blend_vertical_task.repeats(), &BlendVerticalTask::process,
-					&blend_vertical_task);
-
-			// Blend the horizontal skirt over the middle seam.
-			BlendHorizontalTask blend_horizontal_task = {
-				src_reader,
-				dest_reader,
-				dest_writer,
-				p_width,
-				half_width,
-				half_height,
-				skirt_edge_x,
-				skirt_edge_y,
-				skirt_height,
-			};
-			Helper::ParallelFor(blend_horizontal_task.repeats(), &BlendHorizontalTask::process,
-					&blend_horizontal_task);
-
-			// Fill in the center square. dest_writer starts at the top left of Q4, which is the
-			// equivalent of the top left of s3, unless a modulo is used.
-			BlendSquareTask blend_square_task = {
-				src_reader,
-				dest_writer,
-				half_width,
-				half_height,
-				skirt_edge_x,
-				skirt_edge_y,
-				skirt_width,
-				skirt_height,
-			};
-			Helper::ParallelFor(blend_square_task.repeats(), &BlendSquareTask::process,
-					&blend_square_task);
+				Helper::TaskRunner task_runner{
+					.group_task{
+							&SwizzleQ14Task::process_each,
+							&task_data,
+							static_cast<int32_t>(p_height) }
+				};
+				task_runner.run_wait_group_task();
+			}
+			{
+				// Blend the vertical skirt over the middle seam.
+				BlendVerticalTask task_data = {
+					src_reader,
+					dest_reader,
+					dest_writer,
+					p_height,
+					half_width,
+					half_height,
+					skirt_edge_x,
+					skirt_edge_y,
+					skirt_width,
+				};
+				Helper::TaskRunner task_runner{
+					.group_task{
+							&BlendVerticalTask::process_each,
+							&task_data,
+							task_data.repeats() }
+				};
+				task_runner.run_wait_group_task();
+			}
+			{
+				// Blend the horizontal skirt over the middle seam.
+				BlendHorizontalTask task_data = {
+					src_reader,
+					dest_reader,
+					dest_writer,
+					p_width,
+					half_width,
+					half_height,
+					skirt_edge_x,
+					skirt_edge_y,
+					skirt_height,
+				};
+				Helper::TaskRunner task_runner{
+					.group_task{
+							&BlendHorizontalTask::process_each,
+							&task_data,
+							task_data.repeats() }
+				};
+				task_runner.run_wait_group_task();
+			}
+			{
+				// Fill in the center square. dest_writer starts at the top left of Q4, which is the
+				// equivalent of the top left of s3, unless a modulo is used.
+				BlendSquareTask task_data = {
+					src_reader,
+					dest_writer,
+					half_width,
+					half_height,
+					skirt_edge_x,
+					skirt_edge_y,
+					skirt_width,
+					skirt_height,
+				};
+				Helper::TaskRunner task_runner{
+					.group_task{
+							&BlendSquareTask::process_each,
+							&task_data,
+							task_data.repeats() }
+				};
+				task_runner.run_wait_group_task();
+			}
 		}
 
 		result_arrays.write[z] = dest_data;
