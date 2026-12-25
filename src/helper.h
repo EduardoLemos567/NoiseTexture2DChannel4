@@ -49,13 +49,16 @@ struct TaskRunner {
 
 	void run_wait_group_task() {
 		godot::WorkerThreadPool *pool = godot::WorkerThreadPool::get_singleton();
+		const int max_allowed_tasks = godot::MAX(1, godot::OS::get_singleton()->get_processor_count() - 2);
+
 		group_task.id = pool->add_native_group_task(
 				group_task.func,
 				group_task.user_data,
 				group_task.group_size,
-				godot::MAX(1, godot::OS::get_singleton()->get_processor_count() - 2),
+				-1,
 				false // low priority
 		);
+
 		pool->wait_for_group_task_completion(group_task.id);
 	}
 

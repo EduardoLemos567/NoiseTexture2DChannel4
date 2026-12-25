@@ -18,8 +18,9 @@ struct BuildImageTask {
 	const int height;
 	const int depth;
 	const bool in_3d_space;
-	godot::Vector<godot::Vector<godot::PackedByteArray>> result_arrays;
-	static void process_each(void *p_user_data, uint32_t p_index);
+	godot::Vector<godot::PackedByteArray> *result_arrays;
+	const int result_arrays_size;
+	static void process_each(void *p_user_data, uint32_t p_channel);
 };
 
 godot::Vector<godot::Ref<godot::Image>> combine_channels(const godot::Vector<godot::Vector<godot::PackedByteArray>> &data_arrays, int p_width, int p_height, int p_depth);

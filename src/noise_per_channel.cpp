@@ -4,6 +4,8 @@
 
 #include "noise_per_channel.h"
 
+#include <godot_cpp/classes/fast_noise_lite.hpp>
+
 using namespace godot;
 
 void NoisePerChannel::_bind_methods() {

@@ -6,6 +6,8 @@
 #include "godot_cpp/classes/rendering_server.hpp"
 #include "helper.h"
 
+#include <godot_cpp/classes/engine_profiler.hpp>
+
 using namespace godot;
 
 namespace {
@@ -280,10 +282,13 @@ Image::Format NoiseTexture2DChannel4::expected_format(const int p_size) {
 }
 
 Vector<Ref<Image>> NoiseTexture2DChannel4::custom_get_image(const TypedArray<NoisePerChannel> &p_noises, const int p_width, const int p_height, const int p_depth, const bool p_in_3d_space) {
+#if PROFILE_TIME
+	Helper::ScopedTimer timer{ "custom_get_image" };
+#endif
 	VALIDATE_NOISES_SIZE(p_noises, Vector<Ref<Image>>());
 	ERR_FAIL_COND_V(p_width <= 0 || p_height <= 0 || p_depth <= 0, Vector<Ref<Image>>());
 
-	Vector<Vector<PackedByteArray>> noise_data; //TODO: noise_data create a copy on the thread, resulting in this ref of Vector not having the changes.
+	Vector<Vector<PackedByteArray>> noise_data;
 	noise_data.resize(p_noises.size());
 
 	BuildImageData::BuildImageTask task_data{
@@ -292,7 +297,8 @@ Vector<Ref<Image>> NoiseTexture2DChannel4::custom_get_image(const TypedArray<Noi
 		p_height,
 		p_depth,
 		p_in_3d_space,
-		noise_data
+		noise_data.ptrw(),
+		static_cast<int32_t>(noise_data.size())
 	};
 
 	Helper::TaskRunner task_runner;

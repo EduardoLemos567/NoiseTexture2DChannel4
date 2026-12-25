@@ -258,32 +258,67 @@ Vector<PackedByteArray> build_image_data(const Ref<NoisePerChannel> &p_noise, co
 	return result_arrays;
 }
 
+struct CombineChannelTask {
+	const int num_channels;
+	const int width;
+	const int height;
+	const int z;
+	const Vector<PackedByteArray> *data_arrays;
+	const int data_arrays_size;
+	uint8_t *dest_data;
+	const int dest_data_size;
+	static void process_each(void *p_user_data, const uint32_t p_channel) {
+		const CombineChannelTask *data = static_cast<CombineChannelTask *>(p_user_data);
+		if (data->data_arrays[p_channel].is_empty()) {
+			for (int y = 0; y < data->height; y++) {
+				for (int x = 0; x < data->width; x++) {
+					const int64_t pixel_idx = static_cast<int64_t>(y) * data->width + x;
+
+					data->dest_data[pixel_idx * data->num_channels + p_channel] = 0;
+				}
+			}
+		} else {
+			const uint8_t *src_data = data->data_arrays[p_channel][data->z].ptr();
+			for (int y = 0; y < data->height; y++) {
+				for (int x = 0; x < data->width; x++) {
+					const int64_t pixel_idx = static_cast<int64_t>(y) * data->width + x;
+
+					data->dest_data[pixel_idx * data->num_channels + p_channel] = src_data[pixel_idx];
+				}
+			}
+		}
+	}
+};
 } //namespace
 
-void BuildImageTask::process_each(void *p_user_data, const uint32_t p_index) {
-	BuildImageTask *data = static_cast<BuildImageTask *>(p_user_data);
+void BuildImageTask::process_each(void *p_user_data, const uint32_t p_channel) {
+	const BuildImageTask *data = static_cast<BuildImageTask *>(p_user_data);
 
-	const Ref<NoisePerChannel> per_channel = data->noises[p_index];
+	const Ref<NoisePerChannel> per_channel = data->noises[p_channel];
 
 	if (per_channel.is_null() || per_channel->get_noise().is_null())
 		return;
 
 	if (per_channel->is_seamless()) {
 		const real_t seamless_blend_skirt = per_channel->get_seamless_blend_skirt();
-		const int skirt_width = MAX(1, data->width * seamless_blend_skirt);
-		const int skirt_height = MAX(1, data->height * seamless_blend_skirt);
-		const int skirt_depth = MAX(1, data->depth * seamless_blend_skirt);
+		const int skirt_width = data->width * seamless_blend_skirt;
+		const int skirt_height = data->height * seamless_blend_skirt;
+		const int skirt_depth = data->depth * seamless_blend_skirt;
 
 		const int src_width = data->width + skirt_width;
 		const int src_height = data->height + skirt_height;
-		const int src_depth = data->depth + skirt_depth; //TODO: when depth is so small, make it 1, because its being 2 and doesnt do any difference.
+		const int src_depth = data->depth + skirt_depth;
 
 		const Vector<PackedByteArray> temp_data = build_image_data(per_channel, src_width, src_height, src_depth, data->in_3d_space);
-		data->result_arrays.write[p_index] = ApplySeamless::apply(per_channel, temp_data, data->width, data->height, data->depth);
+		data->result_arrays[p_channel] = ApplySeamless::apply(per_channel, temp_data, data->width, data->height, data->depth);
 	} else
-		data->result_arrays.write[p_index] = build_image_data(per_channel, data->width, data->height, data->depth, data->in_3d_space);
+		data->result_arrays[p_channel] = build_image_data(per_channel, data->width, data->height, data->depth, data->in_3d_space);
 }
-Vector<Ref<Image>> combine_channels(const Vector<Vector<PackedByteArray>> &data_arrays, int p_width, int p_height, int p_depth) {
+
+Vector<Ref<Image>> combine_channels(const Vector<Vector<PackedByteArray>> &data_arrays, const int p_width, const int p_height, const int p_depth) {
+#if PROFILE_TIME
+	Helper::ScopedTimer timer{ "combine_channels" };
+#endif
 	const int num_channels = data_arrays.size();
 
 	ERR_FAIL_COND_V(num_channels < 1 || num_channels > 4, Vector<Ref<Image>>());
@@ -304,28 +339,25 @@ Vector<Ref<Image>> combine_channels(const Vector<Vector<PackedByteArray>> &data_
 	for (int z = 0; z < p_depth; z++) {
 		PackedByteArray image_data;
 		image_data.resize(p_width * p_height * num_channels);
-		uint8_t *dest_data = image_data.ptrw();
 
-		for (int c = 0; c < num_channels; c++) {
-			if (data_arrays[c].is_empty()) {
-				for (int y = 0; y < p_height; y++) {
-					for (int x = 0; x < p_width; x++) {
-						const int64_t pixel_idx = static_cast<int64_t>(y) * p_width + x;
+		CombineChannelTask task_data = {
+			num_channels,
+			p_width,
+			p_height,
+			z,
+			data_arrays.ptr(),
+			static_cast<int32_t>(data_arrays.size()),
+			image_data.ptrw(),
+			static_cast<int32_t>(image_data.size())
+		};
 
-						dest_data[pixel_idx * num_channels + c] = 0;
-					}
-				}
-			} else {
-				const uint8_t *src_data = data_arrays[c][z].ptr();
-				for (int y = 0; y < p_height; y++) {
-					for (int x = 0; x < p_width; x++) {
-						const int64_t pixel_idx = static_cast<int64_t>(y) * p_width + x;
-
-						dest_data[pixel_idx * num_channels + c] = src_data[pixel_idx];
-					}
-				}
-			}
-		}
+		Helper::TaskRunner task_runner{
+			.group_task{
+					&CombineChannelTask::process_each,
+					&task_data,
+					static_cast<int32_t>(num_channels) }
+		};
+		task_runner.run_wait_group_task();
 
 		images.write[z] = Image::create_from_data(p_width, p_height, false, format, image_data);
 	}

@@ -30,10 +30,16 @@ frequency = 0.0073
 noise = SubResource("FastNoiseLite_t1tq8")
 seamless = true
 
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_whidg"]
+seed = 34
+
+[sub_resource type="NoisePerChannel" id="NoisePerChannel_m3ddv"]
+noise = SubResource("FastNoiseLite_whidg")
+
 [sub_resource type="NoiseTexture2DChannel4" id="NoiseTexture2DChannel4_mjj71"]
 generate_mipmaps = false
 in_3d_space = true
-noises = Array[NoisePerChannel]([SubResource("NoisePerChannel_jf4il"), SubResource("NoisePerChannel_6o3b2")])
+noises = Array[NoisePerChannel]([SubResource("NoisePerChannel_jf4il"), SubResource("NoisePerChannel_6o3b2"), SubResource("NoisePerChannel_m3ddv")])
 
 [sub_resource type="FastNoiseLite" id="FastNoiseLite_qtu10"]
 
