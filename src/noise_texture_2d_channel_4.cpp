@@ -73,7 +73,7 @@ void NoiseTexture2DChannel4::_capture_snapshot() {
 
 Ref<Image> NoiseTexture2DChannel4::_generate_texture() {
 	Ref<Image> image;
-	Vector<Ref<Image>> images;
+	TypedArray<Image> images;
 	ERR_FAIL_NULL_V(m_snapshot, image);
 
 	print_line("Generating texture with " + String::num_int64(m_snapshot->noises.size()) + " channels, size: " + String::num_int64(m_snapshot->size.x) + "x" + String::num_int64(m_snapshot->size.y) + ", in 3D space: " + (m_snapshot->in_3d_space ? "true" : "false"));
@@ -81,7 +81,7 @@ Ref<Image> NoiseTexture2DChannel4::_generate_texture() {
 	if (m_snapshot->noises.is_empty() || (m_snapshot->noises.size() > MAX_CHANNELS || m_snapshot->noises.size() < MIN_CHANNELS))
 		goto BUILD_INVALID_IMAGE;
 
-	images = custom_get_image(m_snapshot->noises, m_snapshot->size.x, m_snapshot->size.y, 1, m_snapshot->in_3d_space);
+	images = custom_get_images(m_snapshot->noises, m_snapshot->size.x, m_snapshot->size.y, 1, m_snapshot->in_3d_space);
 
 	if (images.is_empty())
 		goto BUILD_INVALID_IMAGE;
@@ -281,12 +281,12 @@ Image::Format NoiseTexture2DChannel4::expected_format(const int p_size) {
 	}
 }
 
-Vector<Ref<Image>> NoiseTexture2DChannel4::custom_get_image(const TypedArray<NoisePerChannel> &p_noises, const int p_width, const int p_height, const int p_depth, const bool p_in_3d_space) {
+TypedArray<Image> NoiseTexture2DChannel4::custom_get_images(const TypedArray<NoisePerChannel> &p_noises, const int p_width, const int p_height, const int p_depth, const bool p_in_3d_space) {
 #if PROFILE_TIME
 	Helper::ScopedTimer timer{ "custom_get_image" };
 #endif
-	VALIDATE_NOISES_SIZE(p_noises, Vector<Ref<Image>>());
-	ERR_FAIL_COND_V(p_width <= 0 || p_height <= 0 || p_depth <= 0, Vector<Ref<Image>>());
+	VALIDATE_NOISES_SIZE(p_noises, TypedArray<Image>());
+	ERR_FAIL_COND_V(p_width <= 0 || p_height <= 0 || p_depth <= 0, TypedArray<Image>());
 
 	Vector<Vector<PackedByteArray>> noise_data;
 	noise_data.resize(p_noises.size());
@@ -311,7 +311,15 @@ Vector<Ref<Image>> NoiseTexture2DChannel4::custom_get_image(const TypedArray<Noi
 
 	task_runner.run_wait_group_task();
 
-	return BuildImageData::combine_channels(noise_data, p_width, p_height, p_depth);
+	const Vector<Ref<Image>> images = BuildImageData::combine_channels(noise_data, p_width, p_height, p_depth);
+
+	TypedArray<Image> result;
+	result.resize(images.size());
+	for (int i = 0; i < images.size(); ++i) {
+		result[i] = images[i];
+	}
+
+	return result;
 }
 
 Image::Format NoiseTexture2DChannel4::_get_format() const {

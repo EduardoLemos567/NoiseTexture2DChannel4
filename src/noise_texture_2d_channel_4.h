@@ -89,7 +89,7 @@ protected:
 public:
 	static godot::Image::Format expected_format(int p_size);
 
-	static godot::Vector<godot::Ref<godot::Image>> custom_get_image(const godot::TypedArray<NoisePerChannel> &p_noises,
+	static godot::TypedArray<godot::Image> custom_get_images(const godot::TypedArray<NoisePerChannel> &p_noises,
 			int p_width, int p_height, int p_depth, bool p_in_3d_space);
 
 	godot::Image::Format _get_format() const;
